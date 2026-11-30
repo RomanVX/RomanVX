@@ -59,6 +59,12 @@ async def landing_lead(payload: dict, request: Request):
     if isinstance(fbo, dict):
         total = fbo.get("total")
         lines.append("🧮 Операции FBO: " + html.escape(_clip(total if total != 0 else "0", 20)) + " ₽")
+        if fbo.get("units") is not None:
+            lines.append(html.escape(
+                f"Поставка: {_clip(fbo.get('units'), 16)} ед. · "
+                f"{_clip(fbo.get('transportBoxes'), 16)} трансп. кор. · "
+                f"{_clip(fbo.get('transportPallets'), 16)} пал. на отгрузку"
+            ))
         items = fbo.get("items")
         if isinstance(items, list):
             for item in items[:18]:

@@ -147,41 +147,63 @@
     link.addEventListener('click', () => selectCalcMode(link.dataset.calcLink));
   });
 
-  const fboInputs = [...fboPanel.querySelectorAll('[data-fbo-rate]')];
-  const fboQuotes = [...fboPanel.querySelectorAll('[data-fbo-quote]')];
-  const fboVolume = document.getElementById('fbo-volume');
-  const fboDays = document.getElementById('fbo-days');
+  const fboPallets = document.getElementById('fbo-pallets');
+  const fboBoxes = document.getElementById('fbo-boxes');
+  const fboUnitsPerBox = document.getElementById('fbo-units-per-box');
+  const fboMixBoxes = document.getElementById('fbo-mix-boxes');
+  const fboUnitsPerTransportBox = document.getElementById('fbo-units-per-transport-box');
+  const fboInputs = [fboPallets, fboBoxes, fboUnitsPerBox, fboMixBoxes, fboUnitsPerTransportBox];
+  const fboOptions = [...fboPanel.querySelectorAll('[data-fbo-rate]')];
+  const fboKits = document.getElementById('fbo-kits');
   const fboTotal = document.getElementById('fbo-total');
+  const fboQuantity = document.getElementById('fbo-quantity');
   const fboSummary = document.getElementById('fbo-summary');
   const fboBreakdown = document.getElementById('fbo-breakdown');
   const fboQuoteNote = document.getElementById('fbo-quote-note');
   const quantity = input => input.validity.valid ? input.valueAsNumber || 0 : 0;
 
   function fboEstimate() {
+    const pallets = quantity(fboPallets);
+    const boxes = quantity(fboBoxes);
+    const units = boxes * quantity(fboUnitsPerBox);
+    const mixBoxes = quantity(fboMixBoxes);
+    const capacity = quantity(fboUnitsPerTransportBox);
+    const transportBoxes = capacity ? Math.ceil(units / capacity) : 0;
+    const transportPallets = Math.ceil(transportBoxes / 12);
     const items = [];
-    for (const input of fboInputs) {
-      const count = quantity(input);
-      if (count > 0) items.push({ name: input.dataset.fboName, quantity: fmt(count), cost: count * Number(input.dataset.fboRate) });
+    const addItem = (name, count, unit, rate) => {
+      if (count > 0) items.push({ name, quantity: `${fmt(count)} ${unit} × ${fmt(rate)} ₽`, cost: count * rate });
+    };
+
+    addItem('Приёмка по количеству коробов', boxes, 'кор.', 5);
+    if (pallets) addItem('Разгрузка паллет', pallets, 'пал.', 500);
+    else addItem('Разгрузка коробов до 5 кг', boxes, 'кор.', 15);
+    if (mixBoxes <= boxes) addItem('Разбор микс-коробов', mixBoxes, 'кор.', 500);
+    for (const option of fboOptions) {
+      if (option.checked) addItem(option.dataset.fboName, units, 'ед.', Number(option.dataset.fboRate));
     }
-    const volume = quantity(fboVolume);
-    const days = quantity(fboDays);
-    if (volume > 0 && days > 0) {
-      const daysAt150 = Math.max(0, Math.min(days, 90) - 30);
-      const daysAt300 = Math.max(0, days - 90);
-      items.push({
-        name: 'Хранение',
-        quantity: `${fmt(volume)} м³ × ${fmt(days)} дн.`,
-        cost: Math.round(volume * (daysAt150 * 150 + daysAt300 * 300) * 100) / 100,
-      });
-    }
-    const quotes = fboQuotes.filter(input => input.checked).map(input => input.dataset.fboQuote);
-    return { items, quotes, total: items.reduce((sum, item) => sum + item.cost, 0) };
+    addItem('Формирование транспортного короба', transportBoxes, 'кор.', 50);
+    addItem('Стикеровка транспортного короба', transportBoxes, 'кор.', 5);
+    addItem('Паллетирование', transportPallets, 'пал.', 700);
+    addItem('Погрузка паллет', transportPallets, 'пал.', 500);
+
+    const quotes = fboKits.checked ? ['Сборка наборов'] : [];
+    const total = items.reduce((sum, item) => sum + item.cost, 0);
+    return { items, quotes, total, units, transportBoxes, transportPallets, pallets, boxes, mixBoxes };
   }
 
   function renderFbo() {
-    const { items, quotes, total } = fboEstimate();
-    fboTotal.textContent = fmt(total);
-    fboSummary.hidden = items.length === 0;
+    fboMixBoxes.setCustomValidity('');
+    const { items, quotes, total, units, transportBoxes, transportPallets, boxes, mixBoxes } = fboEstimate();
+    const invalidMix = mixBoxes > boxes;
+    fboMixBoxes.setCustomValidity(invalidMix ? 'Микс-коробов не может быть больше, чем коробов в поставке.' : '');
+    fboTotal.textContent = invalidMix || !transportBoxes ? '—' : fmt(total);
+    fboQuantity.textContent = invalidMix
+      ? 'Микс-коробов не может быть больше, чем коробов в поставке.'
+      : transportBoxes
+        ? `${fmt(units)} ед. товара · ${fmt(transportBoxes)} транспортных кор. · ${fmt(transportPallets)} пал.`
+        : 'Укажите количество коробов, товаров в коробе и вместимость транспортного короба.';
+    fboSummary.hidden = invalidMix || items.length === 0;
     fboQuoteNote.hidden = quotes.length === 0;
     fboBreakdown.replaceChildren(...items.map(item => {
       const row = document.createElement('li');
@@ -195,6 +217,7 @@
   }
 
   fboPanel.addEventListener('input', renderFbo);
+  renderFbo();
 
   /* ---------- Cabinet (04): tabs on desktop, accordion on mobile ---------- */
   // Two independent states, as in the prototype (cab / cabAcc); CSS media queries
@@ -323,16 +346,9 @@
         website: form.elements.website?.value || '',
       };
       if (isFbo) {
-        const invalid = [...fboInputs, fboVolume, fboDays].find(input => !input.validity.valid);
+        const invalid = fboInputs.find(input => !input.validity.valid);
         if (invalid) {
-          const group = invalid.closest('details');
-          if (group) group.open = true;
           invalid.reportValidity();
-          return;
-        }
-        if (Boolean(quantity(fboVolume)) !== Boolean(quantity(fboDays))) {
-          note.hidden = false;
-          note.textContent = 'Для расчёта хранения укажите объём и срок.';
           return;
         }
         payload.fbo = fboEstimate();

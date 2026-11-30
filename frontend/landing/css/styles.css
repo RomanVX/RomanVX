@@ -512,9 +512,9 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
 #calc-fbo { align-items: start; }
 .fbo-controls { gap: 18px; }
 .fbo-group { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--ink); }
-.fbo-group summary { cursor: pointer; }
 .fbo-group .calc-note { margin: 6px 0 12px; }
-.fbo-group .calc-fragile { margin-top: 12px; }
+.fbo-group .calc-fragile { margin-top: 12px; align-items: flex-start; }
+.fbo-group .mono-note { white-space: nowrap; line-height: 1.5; }
 .fbo-operation {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 88px;
@@ -523,7 +523,6 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   padding: 8px 0;
   line-height: 1.35;
 }
-.fbo-operation small { display: block; margin-top: 3px; color: var(--muted); }
 .fbo-operation input {
   width: 100%;
   padding: 8px;

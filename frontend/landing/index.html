@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=hero-cycle">
+<link rel="stylesheet" href="css/styles.css?v=fbo-supply">
 </head>
 <body>
 
@@ -204,107 +204,39 @@
   <div class="calc-grid" id="calc-fbo" hidden>
     <div class="calc-controls fbo-controls">
       <fieldset class="fbo-group">
-        <legend class="mono-label">Приёмка и подготовка поставки</legend>
-        <p class="calc-note">Укажите количество операций. Если те же места разгружаем и затем грузим, посчитайте обе операции.</p>
-          <label class="fbo-operation">
-            <span>Приёмка по количеству коробов<small>5 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="5" data-fbo-name="Приёмка по количеству коробов" aria-label="Приёмка по количеству коробов, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Поштучная приёмка<small>5 ₽ / ед.</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="5" data-fbo-name="Поштучная приёмка" aria-label="Поштучная приёмка, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Разгрузка или погрузка коробов до 5 кг<small>15 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="15" data-fbo-name="Разгрузка или погрузка коробов до 5 кг" aria-label="Разгрузка или погрузка коробов до 5 кг, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Разгрузка или погрузка коробов 6–14 кг<small>25 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="25" data-fbo-name="Разгрузка или погрузка коробов 6–14 кг" aria-label="Разгрузка или погрузка коробов 6–14 кг, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Разгрузка или погрузка коробов 15–25 кг<small>35 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="35" data-fbo-name="Разгрузка или погрузка коробов 15–25 кг" aria-label="Разгрузка или погрузка коробов 15–25 кг, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Разгрузка или погрузка коробов 26–35 кг<small>45 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="45" data-fbo-name="Разгрузка или погрузка коробов 26–35 кг" aria-label="Разгрузка или погрузка коробов 26–35 кг, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Разгрузка или погрузка паллет<small>500 ₽ / паллета</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="500" data-fbo-name="Разгрузка или погрузка паллет" aria-label="Разгрузка или погрузка паллет, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Паллетирование<small>700 ₽ / паллета</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="700" data-fbo-name="Паллетирование" aria-label="Паллетирование, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Формирование транспортного короба 60×40×40<small>50 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="50" data-fbo-name="Формирование транспортного короба 60×40×40" aria-label="Формирование транспортного короба 60×40×40, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Стикеровка транспортного короба<small>5 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="5" data-fbo-name="Стикеровка транспортного короба" aria-label="Стикеровка транспортного короба, количество">
-          </label>
+        <legend class="mono-label">Приёмка</legend>
+        <label class="fbo-operation"><span>Количество паллет в поставке</span><input type="number" id="fbo-pallets" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+        <label class="fbo-operation"><span>Количество коробов в поставке</span><input type="number" id="fbo-boxes" min="1" step="1" inputmode="numeric" placeholder="0" required></label>
+        <label class="fbo-operation"><span>Количество товаров в коробе</span><input type="number" id="fbo-units-per-box" min="1" step="1" inputmode="numeric" placeholder="0" required></label>
+        <label class="fbo-operation"><span>Из них микс-коробов (более 3 артикулов)</span><input type="number" id="fbo-mix-boxes" min="0" step="1" inputmode="numeric" placeholder="0"></label>
       </fieldset>
-      <details class="fbo-group">
-        <summary class="mono-label">Упаковка и маркировка</summary>
-          <label class="fbo-operation">
-            <span>Бабл-плёнка и пакет<small>10 ₽ / ед.</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="10" data-fbo-name="Бабл-плёнка и пакет" aria-label="Бабл-плёнка и пакет, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Упаковка в коробку<small>10 ₽ / ед.</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="10" data-fbo-name="Упаковка в коробку" aria-label="Упаковка в коробку, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Скотч (1 оборот)<small>5 ₽ / ед.</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="5" data-fbo-name="Скотч (1 оборот)" aria-label="Скотч (1 оборот), количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Печать и наклейка штрихкода<small>3 ₽ / ед.</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="3" data-fbo-name="Печать и наклейка штрихкода" aria-label="Печать и наклейка штрихкода, количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Маркировка «Честный знак» с дублированием<small>7 ₽ / ед.</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="7" data-fbo-name="Маркировка «Честный знак» с дублированием" aria-label="Маркировка «Честный знак» с дублированием, количество">
-          </label>
-      </details>
-      <details class="fbo-group">
-        <summary class="mono-label">Хранение</summary>
-        <p class="calc-note">Первые 30 дней бесплатно. С 31-го по 90-й день — 150 ₽ за м³ в сутки, с 91-го дня — 300 ₽ за м³ в сутки.</p>
-        <label class="fbo-operation"><span>Объём партии, м³</span><input type="number" id="fbo-volume" min="0" step="any" inputmode="decimal" placeholder="0"></label>
-        <label class="fbo-operation"><span>Срок хранения, дней</span><input type="number" id="fbo-days" min="0" step="1" inputmode="numeric" placeholder="0"></label>
-      </details>
-      <details class="fbo-group">
-        <summary class="mono-label">Дополнительные услуги</summary>
-          <label class="fbo-operation">
-            <span>Разбор микс-короба (более 3 SKU)<small>500 ₽ / короб</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="500" data-fbo-name="Разбор микс-короба (более 3 SKU)" aria-label="Разбор микс-короба (более 3 SKU), количество">
-          </label>
-          <label class="fbo-operation">
-            <span>Утилизация<small>15 ₽ / ед.</small></span>
-            <input type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-fbo-rate="15" data-fbo-name="Утилизация" aria-label="Утилизация, количество">
-          </label>
-      </details>
       <fieldset class="fbo-group">
-        <legend class="mono-label">Рассчитать по запросу</legend>
-        <label class="calc-fragile"><input type="checkbox" data-fbo-quote="Доставка и сдача поставки">Доставка и сдача поставки</label>
-        <label class="calc-fragile"><input type="checkbox" data-fbo-quote="Сборка наборов">Сборка наборов</label>
-        <label class="calc-fragile"><input type="checkbox" data-fbo-quote="Нестандартные операции">Нестандартные операции</label>
+        <legend class="mono-label">Упаковка</legend>
+        <label class="calc-fragile"><input type="checkbox" data-fbo-rate="10" data-fbo-name="Бабл-плёнка и пакет"><span>Бабл-плёнка и пакет</span><span class="mono-note">+10 ₽ / ед.</span></label>
+        <label class="calc-fragile"><input type="checkbox" data-fbo-rate="10" data-fbo-name="Упаковка в коробку"><span>Упаковка в коробку</span><span class="mono-note">+10 ₽ / ед.</span></label>
+        <label class="calc-fragile"><input type="checkbox" data-fbo-rate="5" data-fbo-name="Скотч (1 оборот)"><span>Скотч (1 оборот)</span><span class="mono-note">+5 ₽ / ед.</span></label>
+        <label class="calc-fragile"><input type="checkbox" data-fbo-rate="3" data-fbo-name="Печать и наклейка штрихкода"><span>Печать и наклейка штрихкода</span><span class="mono-note">+3 ₽ / ед.</span></label>
+        <label class="calc-fragile"><input type="checkbox" data-fbo-rate="7" data-fbo-name="Маркировка «Честный знак» с дублированием"><span>Маркировка «Честный знак» с дублированием</span><span class="mono-note">+7 ₽ / ед.</span></label>
+        <label class="calc-fragile"><input type="checkbox" id="fbo-kits"><span>Сборка наборов</span><span class="mono-note">по запросу</span></label>
+      </fieldset>
+      <fieldset class="fbo-group">
+        <legend class="mono-label">Отгрузка</legend>
+        <label class="fbo-operation"><span>Количество упакованных товаров в транспортном коробе</span><input type="number" id="fbo-units-per-transport-box" min="1" step="1" inputmode="numeric" placeholder="0" required></label>
+        <p class="calc-note">Транспортный короб 60×40×40 см. На паллете до 12 коробов.</p>
       </fieldset>
     </div>
     <div class="calc-panel">
       <div>
-        <div class="mono-label dark">Стоимость операций FBO</div>
+        <div class="mono-label dark">Стоимость поставки FBO</div>
         <div class="calc-rate fbo-rate"><span id="fbo-total">0</span> <span class="calc-rub">₽</span></div>
       </div>
+      <p id="fbo-quantity" class="calc-disclaimer" aria-live="polite"></p>
       <div class="calc-included" id="fbo-summary" hidden>
         <div class="mono-label dark">В расчёте</div>
         <ul id="fbo-breakdown" class="fbo-breakdown"></ul>
       </div>
-      <p id="fbo-quote-note" class="calc-disclaimer" hidden>Услуги по запросу рассчитываются отдельно.</p>
-      <p class="calc-disclaimer">Расчёт предварительный. Упаковочные материалы оплачиваются по расходу или предоставляются вами. Доставка рассчитывается по направлению. Возможен самовывоз.</p>
+      <p id="fbo-quote-note" class="calc-disclaimer" hidden>Сборку наборов рассчитаем отдельно.</p>
+      <p class="calc-disclaimer">Упаковочные материалы оплачиваются по расходу или предоставляются вами. Доставка и хранение рассчитываются отдельно.</p>
       <form class="calc-form" data-form data-fbo-form>
         <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
         <div class="calc-form-fields">
@@ -560,7 +492,7 @@
   <button class="cookie-ok" type="button" id="cookie-ok">Хорошо</button>
 </div>
 
-<script src="js/main.js?v=hero-cycle"></script>
+<script src="js/main.js?v=fbo-supply"></script>
 <script src="js/cookie.js"></script>
 </body>
 </html>
