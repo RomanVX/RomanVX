@@ -59,6 +59,7 @@
     { key: 'twice_daily', fee: 10, input: document.getElementById('addon-twice-daily') },
   ];
   const selectedAddOns = () => addOns.filter(({ input }) => input.checked);
+  const categoryInput = document.getElementById('calc-category');
   const sortingCenter = document.getElementById('calc-sorting-center');
   const sortingCenterNote = document.getElementById('calc-sorting-center-note');
   const resultEl = document.getElementById('calc-result');
@@ -257,6 +258,7 @@
           orders: calc.orders, weight: WEIGHTS[calc.weight][0], fragile: calc.fragile,
           rate: rate ?? '',
           month: rate === null ? 'индивидуально' : rate * calc.orders * 30,
+          category: categoryInput.value,
           addons: selectedAddOns().map(({ key }) => key),
           marketplaces: Object.keys(calc.marketplaces).filter(m => calc.marketplaces[m]).join(', '),
         };

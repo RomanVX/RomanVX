@@ -60,6 +60,9 @@ async def landing_lead(payload: dict, request: Request):
             f"{_clip(calc.get('orders'), 12)} заказов/день · вес {_clip(calc.get('weight'), 20)}"
             f"{' · хрупкий' if calc.get('fragile') else ''} · ставка {_clip(calc.get('rate'), 12)} ₽"
             f" · ≈ {_clip(calc.get('month'), 20)} ₽/мес"))
+        category = _clip(calc.get("category"), 80)
+        if category:
+            lines.append("Категория товара: " + html.escape(category))
         chosen = calc.get("addons")
         if isinstance(chosen, list):
             labels = [label for key, label in ADD_ONS.items() if key in chosen]

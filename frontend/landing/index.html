@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=calc-addons">
+<link rel="stylesheet" href="css/styles.css?v=calc-category">
 </head>
 <body>
 
@@ -107,6 +107,42 @@
         <label class="calc-fragile"><input type="checkbox" id="addon-twice-daily"><span>Отгрузка 2 раза в день</span><span class="mono-note">+10 ₽</span></label>
       </div>
       <div>
+        <label class="mono-label" for="calc-category">Категория товара</label>
+        <select id="calc-category" class="calc-category">
+          <option value="" selected>Выберите категорию</option>
+          <option>Автоаксессуары</option>
+          <option>Автохимия</option>
+          <option>Автоэлектроника</option>
+          <option>Аксессуары</option>
+          <option>Белье</option>
+          <option>Бижутерия</option>
+          <option>Бытовая химия</option>
+          <option>Головные уборы</option>
+          <option>Декор интерьера</option>
+          <option>Детское питание</option>
+          <option>Для праздника</option>
+          <option>Здоровье</option>
+          <option>Игровые консоли и игры</option>
+          <option>Игрушки</option>
+          <option>Канцелярские товары</option>
+          <option>Книжная продукция</option>
+          <option>Косметика и красота</option>
+          <option>Масла и технические жидкости</option>
+          <option>Ноутбуки и компьютеры</option>
+          <option>Обувь</option>
+          <option>Одежда</option>
+          <option>Освещение</option>
+          <option>Отделочные материалы</option>
+          <option>Посуда</option>
+          <option>Продукты</option>
+          <option>Сетевое оборудование</option>
+          <option>Смартфоны и гаджеты</option>
+          <option>Спортивное питание</option>
+          <option>Товары для животных</option>
+          <option>Другое</option>
+        </select>
+      </div>
+      <div>
         <div class="mono-label">Ваш маркетплейс</div>
         <div class="calc-mp-row">
           <label class="calc-fragile"><input type="checkbox" id="mp-wb">Wildberries</label>
@@ -132,11 +168,14 @@
           <li>Разбор моно-коробов (до 3х артикулов)</li>
           <li>Сортировка и размещение</li>
           <li>Хранение 30 дней</li>
-          <li>Маркировка</li>
+          <li>Стикеровка МП</li>
+          <li>Формирование транспортного короба</li>
           <li>Обработка заказов в единой системе</li>
           <li>Регулярная инвентаризация</li>
           <li>Ежедневная отгрузка в ПВЗ</li>
-          <li id="calc-sorting-center" class="is-unavailable">Ежедневная отгрузка в СЦ <span id="calc-sorting-center-note">от 1 000 заказов в день</span></li>
+          <li id="calc-sorting-center" class="is-unavailable">
+            <div>Ежедневная отгрузка в СЦ <span id="calc-sorting-center-note">от 1 000 заказов в день</span></div>
+          </li>
         </ul>
       </div>
       <div class="calc-meta mono-num">Прайс актуален на <span id="price-date"></span></div>
@@ -395,7 +434,7 @@
   <button class="cookie-ok" type="button" id="cookie-ok">Хорошо</button>
 </div>
 
-<script src="js/main.js?v=calc-addons"></script>
+<script src="js/main.js?v=calc-category"></script>
 <script src="js/cookie.js"></script>
 </body>
 </html>
