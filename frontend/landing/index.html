@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="css/styles.css?v=calc-addons">
 </head>
 <body>
 
@@ -93,13 +93,19 @@
         <input type="range" id="orders" min="100" max="5000" step="100" value="100" aria-label="Заказов в день">
         <div class="calc-scale mono-num d-only"><span>100</span><span>1000</span><span>2000</span><span>3000</span><span>4000</span><span>5000</span></div>
         <div class="calc-scale mono-num m-only"><span>100</span><span>2500</span><span>5000</span></div>
-        <p class="calc-note d-only">Меньше 100 заказов в день — [РЫБА: условия для малого объёма]</p>
+        <p class="calc-note">Меньше 100 заказов в день — индивидуальные условия</p>
       </div>
       <div>
         <div class="mono-label">Вес единицы товара</div>
         <div class="calc-weights" id="weights" role="group" aria-label="Вес единицы товара"></div>
       </div>
-      <label class="calc-fragile"><input type="checkbox" id="fragile">Хрупкий товар <span class="mono-note">+15%</span></label>
+      <div class="calc-options" role="group" aria-label="Дополнительные услуги">
+        <label class="calc-fragile"><input type="checkbox" id="fragile">Хрупкий товар <span class="mono-note">+15%</span></label>
+        <label class="calc-fragile"><input type="checkbox" id="addon-barcode"><span>Маркировка товара (Штрихкод)</span><span class="mono-note">+3 ₽</span></label>
+        <label class="calc-fragile"><input type="checkbox" id="addon-kiz"><span>Маркировка товара (КИЗ)</span><span class="mono-note">+7 ₽</span></label>
+        <label class="calc-fragile"><input type="checkbox" id="addon-packaging"><span>Упаковка товара (бабл-плёнка + курьер-пакет)</span><span class="mono-note">+10 ₽</span></label>
+        <label class="calc-fragile"><input type="checkbox" id="addon-twice-daily"><span>Отгрузка 2 раза в день</span><span class="mono-note">+10 ₽</span></label>
+      </div>
       <div>
         <div class="mono-label">Ваш маркетплейс</div>
         <div class="calc-mp-row">
@@ -121,10 +127,17 @@
       </div>
       <div class="calc-included">
         <div class="mono-label dark">Включено в ставку</div>
-        <div class="calc-included-grid d-only">
-          <span>Приёмка и сверка</span><span>Сортировка и размещение</span><span>Хранение 30 дней</span><span>Сборка и упаковка</span><span>Маркировка</span><span>Ежедневная отгрузка в ПВЗ/СЦ</span>
-        </div>
-        <div class="calc-included-line m-only">Приёмка и сверка · Сортировка · Хранение 30 дней · Сборка и упаковка · Маркировка · Ежедневная отгрузка</div>
+        <ul class="calc-included-grid">
+          <li>Разгрузка</li>
+          <li>Разбор моно-коробов (до 3х артикулов)</li>
+          <li>Сортировка и размещение</li>
+          <li>Хранение 30 дней</li>
+          <li>Маркировка</li>
+          <li>Обработка заказов в единой системе</li>
+          <li>Регулярная инвентаризация</li>
+          <li>Ежедневная отгрузка в ПВЗ</li>
+          <li id="calc-sorting-center" class="is-unavailable">Ежедневная отгрузка в СЦ <span id="calc-sorting-center-note">от 1 000 заказов в день</span></li>
+        </ul>
       </div>
       <div class="calc-meta mono-num">Прайс актуален на <span id="price-date"></span></div>
       <p class="calc-disclaimer">Расчёт предварительный. Финальный тариф — после уточнения параметров товара и поставок.</p>
@@ -382,7 +395,7 @@
   <button class="cookie-ok" type="button" id="cookie-ok">Хорошо</button>
 </div>
 
-<script src="js/main.js"></script>
+<script src="js/main.js?v=calc-addons"></script>
 <script src="js/cookie.js"></script>
 </body>
 </html>

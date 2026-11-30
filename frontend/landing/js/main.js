@@ -52,6 +52,15 @@
   const ordersValue = document.getElementById('orders-value');
   const weightsWrap = document.getElementById('weights');
   const fragileInput = document.getElementById('fragile');
+  const addOns = [
+    { key: 'barcode', fee: 3, input: document.getElementById('addon-barcode') },
+    { key: 'kiz', fee: 7, input: document.getElementById('addon-kiz') },
+    { key: 'packaging', fee: 10, input: document.getElementById('addon-packaging') },
+    { key: 'twice_daily', fee: 10, input: document.getElementById('addon-twice-daily') },
+  ];
+  const selectedAddOns = () => addOns.filter(({ input }) => input.checked);
+  const sortingCenter = document.getElementById('calc-sorting-center');
+  const sortingCenterNote = document.getElementById('calc-sorting-center-note');
   const resultEl = document.getElementById('calc-result');
   const over8El = document.getElementById('calc-over8');
   const rateEl = document.getElementById('rate');
@@ -70,16 +79,25 @@
     return btn;
   });
 
+  function orderRate() {
+    const weightFee = WEIGHTS[calc.weight][1];
+    if (weightFee === null) return null;
+    const base = Math.round(baseRate(calc.orders) * (1 + weightFee) * (calc.fragile ? 1.15 : 1));
+    return base + selectedAddOns().reduce((total, { fee }) => total + fee, 0);
+  }
+
   let calcReady = false;
   function renderCalc() {
-    const k = WEIGHTS[calc.weight][1];
-    const over8 = k === null;
+    const rate = orderRate();
+    const over8 = rate === null;
+    const sortingCenterAvailable = calc.orders >= 1000;
+    sortingCenter.classList.toggle('is-unavailable', !sortingCenterAvailable);
+    sortingCenterNote.hidden = sortingCenterAvailable;
     setNumber(ordersValue, calc.orders, !calcReady);
     weightBtns.forEach((btn, i) => btn.classList.toggle('is-active', i === calc.weight));
     resultEl.hidden = over8;
     over8El.hidden = !over8;
     if (!over8) {
-      const rate = Math.round(baseRate(calc.orders) * (1 + k) * (calc.fragile ? 1.15 : 1));
       setNumber(rateEl, rate, !calcReady);
       setNumber(monthEl, rate * calc.orders, !calcReady); // per-day estimate
     }
@@ -93,6 +111,7 @@
     calc.fragile = fragileInput.checked;
     renderCalc();
   });
+  addOns.forEach(({ input }) => input.addEventListener('change', renderCalc));
   // Marketplace choice doesn't affect the rate — it's context we attach to the request.
   [['mp-wb', 'wb'], ['mp-ozon', 'ozon']].forEach(([id, key]) => {
     const input = document.getElementById(id);
@@ -233,11 +252,12 @@
         website: form.elements.website?.value || '',
       };
       if (isCalc) {
-        const k = WEIGHTS[calc.weight][1];
+        const rate = orderRate();
         payload.calc = {
           orders: calc.orders, weight: WEIGHTS[calc.weight][0], fragile: calc.fragile,
-          rate: k === null ? '' : Math.round(baseRate(calc.orders) * (1 + k) * (calc.fragile ? 1.15 : 1)),
-          month: k === null ? 'индивидуально' : Math.round(baseRate(calc.orders) * (1 + k) * (calc.fragile ? 1.15 : 1)) * calc.orders * 30,
+          rate: rate ?? '',
+          month: rate === null ? 'индивидуально' : rate * calc.orders * 30,
+          addons: selectedAddOns().map(({ key }) => key),
           marketplaces: Object.keys(calc.marketplaces).filter(m => calc.marketplaces[m]).join(', '),
         };
       }

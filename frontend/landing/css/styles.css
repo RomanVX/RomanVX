@@ -408,7 +408,9 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   cursor: pointer;
   font-size: 17px;
 }
-.calc-fragile input { width: 20px; height: 20px; accent-color: var(--ink); margin: 0; }
+.calc-options { display: grid; gap: 14px; }
+.calc-options .mono-note { white-space: nowrap; }
+.calc-fragile input { flex: none; width: 20px; height: 20px; accent-color: var(--ink); margin: 0; }
 .mono-note { font: 400 12px/1 var(--mono); color: var(--muted); }
 .calc-mp-row { display: flex; gap: 40px; margin-top: 16px; }
 
@@ -434,7 +436,10 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   font-size: 15px;
   line-height: 1.4;
 }
-.calc-included-line { margin-top: 10px; font-size: 14px; line-height: 1.7; }
+.calc-included-grid { list-style: none; padding: 0; }
+#calc-sorting-center.is-unavailable { color: var(--dark-muted); }
+#calc-sorting-center-note { display: block; font-size: 12px; }
+#calc-sorting-center-note[hidden] { display: none; }
 .calc-meta { color: var(--dark-muted); font-size: 12px; line-height: 1.5; }
 .calc-disclaimer { font-size: 13px; line-height: 1.5; color: var(--dark-muted); }
 .calc-form {
@@ -491,6 +496,7 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   .calc-month { margin-top: 8px; font-size: 32px; }
   .calc-individual { margin-top: 10px; font-size: 30px; line-height: 1.1; }
   .calc-included { padding-top: 20px; }
+  .calc-included-grid { grid-template-columns: 1fr; font-size: 14px; }
   .calc-form { border-top: 0; padding-top: 0; gap: 10px; }
   .calc-form-fields { grid-template-columns: 1fr; gap: 10px; }
   .calc-form .btn-light { padding: 20px; font-size: 12px; letter-spacing: .06em; line-height: 1.4; }

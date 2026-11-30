@@ -21,6 +21,14 @@ TOPICS = {"calc": "Расчёт тарифа", "consult": "Консультац�
           "move": "Переезд", "fix": "Зафиксировать расчёт"}
 
 
+ADD_ONS = {
+    "barcode": "Маркировка товара (Штрихкод)",
+    "kiz": "Маркировка товара (КИЗ)",
+    "packaging": "Упаковка товара (бабл-плёнка + курьер-пакет)",
+    "twice_daily": "Отгрузка 2 раза в день",
+}
+
+
 def _clip(v, n: int) -> str:
     return str(v or "").strip()[:n]
 
@@ -52,6 +60,11 @@ async def landing_lead(payload: dict, request: Request):
             f"{_clip(calc.get('orders'), 12)} заказов/день · вес {_clip(calc.get('weight'), 20)}"
             f"{' · хрупкий' if calc.get('fragile') else ''} · ставка {_clip(calc.get('rate'), 12)} ₽"
             f" · ≈ {_clip(calc.get('month'), 20)} ₽/мес"))
+        chosen = calc.get("addons")
+        if isinstance(chosen, list):
+            labels = [label for key, label in ADD_ONS.items() if key in chosen]
+            if labels:
+                lines.append("Дополнительные услуги: " + html.escape(", ".join(labels)))
     lines.append(f"🕒 {time.strftime('%d.%m.%Y %H:%M', time.gmtime(now + 3 * 3600))} МСК"
                  f" · {html.escape(form or 'форма')}")
     text = "\n".join(lines)
