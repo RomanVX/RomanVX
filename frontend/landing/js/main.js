@@ -156,6 +156,7 @@
   const fboOptions = [...fboPanel.querySelectorAll('[data-fbo-rate]')];
   const fboKits = document.getElementById('fbo-kits');
   const fboTotal = document.getElementById('fbo-total');
+  const fboApprox = document.getElementById('fbo-approx');
   const fboQuantity = document.getElementById('fbo-quantity');
   const fboSummary = document.getElementById('fbo-summary');
   const fboBreakdown = document.getElementById('fbo-breakdown');
@@ -197,7 +198,9 @@
     const { items, quotes, total, units, transportBoxes, transportPallets, boxes, mixBoxes } = fboEstimate();
     const invalidMix = mixBoxes > boxes;
     fboMixBoxes.setCustomValidity(invalidMix ? 'Микс-коробов не может быть больше, чем коробов в поставке.' : '');
-    fboTotal.textContent = invalidMix || !transportBoxes ? '—' : fmt(total);
+    const hasEstimate = !invalidMix && transportBoxes > 0;
+    fboApprox.hidden = !hasEstimate;
+    fboTotal.textContent = hasEstimate ? fmt(total) : '—';
     fboQuantity.textContent = invalidMix
       ? 'Микс-коробов не может быть больше, чем коробов в поставке.'
       : transportBoxes

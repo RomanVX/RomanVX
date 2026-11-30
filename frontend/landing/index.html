@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=fbo-supply">
+<link rel="stylesheet" href="css/styles.css?v=fbo-price-list">
 </head>
 <body>
 
@@ -224,11 +224,12 @@
         <label class="fbo-operation"><span>Количество упакованных товаров в транспортном коробе</span><input type="number" id="fbo-units-per-transport-box" min="1" step="1" inputmode="numeric" placeholder="0" required></label>
         <p class="calc-note">Транспортный короб 60×40×40 см. На паллете до 12 коробов.</p>
       </fieldset>
+      <a class="btn btn-dark fbo-price-list" href="assets/market-partners-fulfillment-price-list.pdf" download>Скачать полный прайс-лист (PDF)</a>
     </div>
     <div class="calc-panel">
       <div>
         <div class="mono-label dark">Стоимость поставки FBO</div>
-        <div class="calc-rate fbo-rate"><span id="fbo-total">0</span> <span class="calc-rub">₽</span></div>
+        <div class="calc-rate fbo-rate"><span id="fbo-approx" hidden>≈ </span><span id="fbo-total">—</span> <span class="calc-rub">₽</span></div>
       </div>
       <p id="fbo-quantity" class="calc-disclaimer" aria-live="polite"></p>
       <div class="calc-included" id="fbo-summary" hidden>
@@ -236,7 +237,7 @@
         <ul id="fbo-breakdown" class="fbo-breakdown"></ul>
       </div>
       <p id="fbo-quote-note" class="calc-disclaimer" hidden>Сборку наборов рассчитаем отдельно.</p>
-      <p class="calc-disclaimer">Упаковочные материалы оплачиваются по расходу или предоставляются вами. Доставка и хранение рассчитываются отдельно.</p>
+      <p class="calc-disclaimer">Расчёт приблизительный и не является офертой. Упаковочные материалы оплачиваются по расходу или предоставляются вами. Доставка и хранение рассчитываются отдельно.</p>
       <form class="calc-form" data-form data-fbo-form>
         <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
         <div class="calc-form-fields">
@@ -492,7 +493,7 @@
   <button class="cookie-ok" type="button" id="cookie-ok">Хорошо</button>
 </div>
 
-<script src="js/main.js?v=fbo-supply"></script>
+<script src="js/main.js?v=fbo-price-list"></script>
 <script src="js/cookie.js"></script>
 </body>
 </html>
