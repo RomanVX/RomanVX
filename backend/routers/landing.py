@@ -18,7 +18,7 @@ _RATE: dict[str, list[float]] = {}      # ip → timestamps
 _RATE_N, _RATE_WINDOW = 5, 600           # 5 заявок / 10 минут с одного IP
 
 TOPICS = {"calc": "Расчёт тарифа", "consult": "Консультация", "tour": "Экскурсия по складу",
-          "move": "Переезд", "fix": "Зафиксировать расчёт"}
+          "move": "Переезд", "fix": "Зафиксировать расчёт", "fbo": "Расчёт FBO"}
 
 
 ADD_ONS = {
@@ -55,7 +55,23 @@ async def landing_lead(payload: dict, request: Request):
     lines = [f"📩 <b>Заявка с сайта</b> · {html.escape(topic)}",
              f"👤 {html.escape(name) or '—'}",
              f"📞 {html.escape(contact)}"]
-    if calc:
+    fbo = payload.get("fbo")
+    if isinstance(fbo, dict):
+        total = fbo.get("total")
+        lines.append("🧮 Операции FBO: " + html.escape(_clip(total if total != 0 else "0", 20)) + " ₽")
+        items = fbo.get("items")
+        if isinstance(items, list):
+            for item in items[:18]:
+                if isinstance(item, dict):
+                    lines.append(html.escape(
+                        f"• {_clip(item.get('name'), 70)} · {_clip(item.get('quantity'), 30)}"
+                        f" · {_clip(item.get('cost') if item.get('cost') != 0 else '0', 20)} ₽"
+                    ))
+        quotes = fbo.get("quotes")
+        if isinstance(quotes, list) and quotes:
+            labels = [_clip(label, 70) for label in quotes[:3]]
+            lines.append("По запросу: " + html.escape(", ".join(labels)))
+    elif calc:
         lines.append("🧮 Калькулятор: " + html.escape(
             f"{_clip(calc.get('orders'), 12)} заказов/день · вес {_clip(calc.get('weight'), 20)}"
             f"{' · хрупкий' if calc.get('fragile') else ''} · ставка {_clip(calc.get('rate'), 12)} ₽"

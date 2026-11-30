@@ -127,6 +127,75 @@
     year: 'numeric',
   });
 
+  /* ---------- FBO calculator ---------- */
+  const fbsPanel = document.getElementById('calc-fbs');
+  const fboPanel = document.getElementById('calc-fbo');
+  const modeButtons = [...document.querySelectorAll('[data-calc-mode]')];
+
+  function selectCalcMode(mode) {
+    fbsPanel.hidden = mode !== 'fbs';
+    fboPanel.hidden = mode !== 'fbo';
+    modeButtons.forEach(button => {
+      const active = button.dataset.calcMode === mode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  modeButtons.forEach(button => button.addEventListener('click', () => selectCalcMode(button.dataset.calcMode)));
+  document.querySelectorAll('[data-calc-link]').forEach(link => {
+    link.addEventListener('click', () => selectCalcMode(link.dataset.calcLink));
+  });
+
+  const fboInputs = [...fboPanel.querySelectorAll('[data-fbo-rate]')];
+  const fboQuotes = [...fboPanel.querySelectorAll('[data-fbo-quote]')];
+  const fboVolume = document.getElementById('fbo-volume');
+  const fboDays = document.getElementById('fbo-days');
+  const fboTotal = document.getElementById('fbo-total');
+  const fboSummary = document.getElementById('fbo-summary');
+  const fboBreakdown = document.getElementById('fbo-breakdown');
+  const fboQuoteNote = document.getElementById('fbo-quote-note');
+  const quantity = input => input.validity.valid ? input.valueAsNumber || 0 : 0;
+
+  function fboEstimate() {
+    const items = [];
+    for (const input of fboInputs) {
+      const count = quantity(input);
+      if (count > 0) items.push({ name: input.dataset.fboName, quantity: fmt(count), cost: count * Number(input.dataset.fboRate) });
+    }
+    const volume = quantity(fboVolume);
+    const days = quantity(fboDays);
+    if (volume > 0 && days > 0) {
+      const daysAt150 = Math.max(0, Math.min(days, 90) - 30);
+      const daysAt300 = Math.max(0, days - 90);
+      items.push({
+        name: 'Хранение',
+        quantity: `${fmt(volume)} м³ × ${fmt(days)} дн.`,
+        cost: Math.round(volume * (daysAt150 * 150 + daysAt300 * 300) * 100) / 100,
+      });
+    }
+    const quotes = fboQuotes.filter(input => input.checked).map(input => input.dataset.fboQuote);
+    return { items, quotes, total: items.reduce((sum, item) => sum + item.cost, 0) };
+  }
+
+  function renderFbo() {
+    const { items, quotes, total } = fboEstimate();
+    fboTotal.textContent = fmt(total);
+    fboSummary.hidden = items.length === 0;
+    fboQuoteNote.hidden = quotes.length === 0;
+    fboBreakdown.replaceChildren(...items.map(item => {
+      const row = document.createElement('li');
+      const label = document.createElement('span');
+      const cost = document.createElement('strong');
+      label.textContent = `${item.name} · ${item.quantity}`;
+      cost.textContent = `${fmt(item.cost)} ₽`;
+      row.append(label, cost);
+      return row;
+    }));
+  }
+
+  fboPanel.addEventListener('input', renderFbo);
+
   /* ---------- Cabinet (04): tabs on desktop, accordion on mobile ---------- */
   // Two independent states, as in the prototype (cab / cabAcc); CSS media queries
   // decide which one drives panel visibility.
@@ -245,14 +314,29 @@
       const contact = (form.elements.contact?.value || '').trim();
       if (!contact) { note.hidden = false; note.textContent = 'Укажите телефон или Telegram.'; return; }
       const isCalc = form.classList.contains('calc-form');
+      const isFbo = form.hasAttribute('data-fbo-form');
       const chip = form.querySelector('.chip.is-active');
-      const topic = isCalc ? 'fix' : (TOPIC_KEYS[(chip?.textContent || '').trim()] || 'consult');
+      const topic = isFbo ? 'fbo' : isCalc ? 'fix' : (TOPIC_KEYS[(chip?.textContent || '').trim()] || 'consult');
       const payload = {
         name: (form.elements.name?.value || '').trim(),
         contact, topic, form: isCalc ? 'calc' : 'cta',
         website: form.elements.website?.value || '',
       };
-      if (isCalc) {
+      if (isFbo) {
+        const invalid = [...fboInputs, fboVolume, fboDays].find(input => !input.validity.valid);
+        if (invalid) {
+          const group = invalid.closest('details');
+          if (group) group.open = true;
+          invalid.reportValidity();
+          return;
+        }
+        if (Boolean(quantity(fboVolume)) !== Boolean(quantity(fboDays))) {
+          note.hidden = false;
+          note.textContent = 'Для расчёта хранения укажите объём и срок.';
+          return;
+        }
+        payload.fbo = fboEstimate();
+      } else if (isCalc) {
         const rate = orderRate();
         payload.calc = {
           orders: calc.orders, weight: WEIGHTS[calc.weight][0], fragile: calc.fragile,
@@ -274,39 +358,6 @@
       } finally { btn.disabled = false; }
     });
   });
-
-  /* ---------- Hero subtitle: "для" stays, marketplace names retype ---------- */
-  // The full static line stays in the HTML for no-JS/reduced-motion and SEO.
-  const heroSub = document.querySelector('.hero-sub');
-  if (heroSub && !reduceMotion) {
-    const NAMES = ['Wildberries', 'Ozon'];
-    const HOLD = 2200, TYPE = 70, ERASE = 38, GAP = 350;
-    heroSub.textContent = 'для ';
-    const word = document.createElement('span');
-    word.className = 'type-word';
-    word.textContent = NAMES[0];
-    const caret = document.createElement('span');
-    caret.className = 'type-caret';
-    caret.setAttribute('aria-hidden', 'true');
-    heroSub.append(word, caret);
-    let idx = 0;
-    const erase = () => {
-      if (word.textContent) {
-        word.textContent = word.textContent.slice(0, -1);
-        setTimeout(erase, ERASE);
-      } else {
-        idx = (idx + 1) % NAMES.length;
-        setTimeout(type, GAP);
-      }
-    };
-    const type = () => {
-      const name = NAMES[idx];
-      word.textContent = name.slice(0, word.textContent.length + 1);
-      if (word.textContent.length < name.length) setTimeout(type, TYPE);
-      else setTimeout(erase, HOLD);
-    };
-    setTimeout(erase, HOLD);
-  }
 
   /* ---------- Scroll reveals: [data-stagger] children fade/slide in one by one ---------- */
   document.querySelectorAll('[data-stagger]').forEach(group => {
