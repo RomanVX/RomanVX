@@ -359,6 +359,39 @@
     });
   });
 
+  /* ---------- Hero subtitle: "для" stays, marketplace names retype ---------- */
+  // The full static line stays in the HTML for no-JS/reduced-motion and SEO.
+  const heroSub = document.querySelector('.hero-sub');
+  if (heroSub && !reduceMotion) {
+    const NAMES = ['Wildberries', 'Ozon'];
+    const HOLD = 2200, TYPE = 70, ERASE = 38, GAP = 350;
+    heroSub.textContent = 'для ';
+    const word = document.createElement('span');
+    word.className = 'type-word';
+    word.textContent = NAMES[0];
+    const caret = document.createElement('span');
+    caret.className = 'type-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    heroSub.append(word, caret);
+    let idx = 0;
+    const erase = () => {
+      if (word.textContent) {
+        word.textContent = word.textContent.slice(0, -1);
+        setTimeout(erase, ERASE);
+      } else {
+        idx = (idx + 1) % NAMES.length;
+        setTimeout(type, GAP);
+      }
+    };
+    const type = () => {
+      const name = NAMES[idx];
+      word.textContent = name.slice(0, word.textContent.length + 1);
+      if (word.textContent.length < name.length) setTimeout(type, TYPE);
+      else setTimeout(erase, HOLD);
+    };
+    setTimeout(erase, HOLD);
+  }
+
   /* ---------- Scroll reveals: [data-stagger] children fade/slide in one by one ---------- */
   document.querySelectorAll('[data-stagger]').forEach(group => {
     [...group.children].forEach((child, i) => {
