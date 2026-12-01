@@ -201,12 +201,12 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   font: 500 .53em/1.1 var(--head);
   letter-spacing: 0;
 }
-.nav-contact { display: grid; justify-items: end; gap: 5px; text-align: right; }
 .nav-phone { white-space: nowrap; }
 .nav-address {
   color: var(--muted);
-  font: 400 12px/1.4 var(--text);
+  font: 400 1em/1.4 var(--text);
   letter-spacing: 0;
+  text-align: right;
   text-transform: none;
 }
 .nav-burger {
@@ -239,11 +239,12 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   .nav-logo:not(.nav-brand) { font-size: 17px; }
   .nav-home { gap: 10px; }
   .nav-right { gap: 12px; }
-  .nav-contact { letter-spacing: 0; }
+  .nav-actions { gap: 12px; }
+  .nav-phone { letter-spacing: 0; }
 }
-@media (max-width: 359px) {
-  .nav-home { padding-inline: 14px; }
-  .nav-phone { font-size: 11px; }
+@media (max-width: 419px) {
+  .nav-home { flex-direction: column; gap: 14px; }
+  .nav-right { align-self: stretch; }
 }
 
 /* Fullscreen menu (open state not specced in the mockup — kept in the same visual system) */
