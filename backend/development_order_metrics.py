@@ -24,7 +24,9 @@ def ranges(period, today):
     start = today.replace(day=1)
     previous_end = start - timedelta(days=1)
     previous = previous_end.replace(day=1)
-    return (start, today), (previous, min(previous_end, previous + (today - start)))
+    full_month = (today + timedelta(days=1)).month != today.month
+    comparison_end = previous_end if full_month else min(previous_end, previous + (today - start))
+    return (start, today), (previous, comparison_end)
 
 
 def matches(sku, brand):

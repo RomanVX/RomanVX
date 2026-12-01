@@ -1085,6 +1085,7 @@ async def get_development_order_metrics(
     request: Request,
     period: str = Query(pattern="^(day|week|month)$"),
     marketplace: str = Query(pattern="^(WB|OZON|YM|TOTAL)$"),
+    anchor_date: date | None = None,
     brand: str = Query(default="", max_length=100),
 ):
     from config import CABINET, CABINET_MARKETPLACES
@@ -1096,7 +1097,14 @@ async def get_development_order_metrics(
     if any(platform not in CABINET_MARKETPLACES for platform in platforms):
         raise HTTPException(status_code=422, detail="Площадка недоступна")
     today = (datetime.utcnow() + timedelta(hours=3)).date()
-    return await development_order_metrics.get_metrics(period, platforms, brand.strip(), today)
+    end = anchor_date or today
+    if end > today:
+        raise HTTPException(status_code=422, detail="Выберите прошедший или текущий период")
+    if period == "week":
+        end += timedelta(days=6 - end.weekday())
+    elif period == "month":
+        end = (end.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return await development_order_metrics.get_metrics(period, platforms, brand.strip(), min(end, today))
 
 
 @router.get("/development/orders_matrix", include_in_schema=False)

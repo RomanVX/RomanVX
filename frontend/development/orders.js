@@ -61,6 +61,41 @@ function isoDate(date) {
   return date.toISOString().slice(0, 10);
 }
 
+const calendar = document.getElementById('ordersCalendar');
+let anchor = moscowToday();
+
+function weekValue(date) {
+  const thursday = new Date(date + 'T00:00:00Z');
+  thursday.setUTCDate(thursday.getUTCDate() + 3 - (thursday.getUTCDay() + 6) % 7);
+  const year = thursday.getUTCFullYear();
+  const week = Math.floor((thursday - Date.UTC(year, 0, 1)) / 604800000) + 1;
+  return year + '-W' + String(week).padStart(2, '0');
+}
+
+function syncCalendar() {
+  const mode = periodFilter.value;
+  calendar.type = mode === 'day' ? 'date' : mode;
+  if (calendar.type === 'text') calendar.type = 'date';
+  const format = value => calendar.type === 'week' ? weekValue(value)
+    : calendar.type === 'month' ? value.slice(0, 7) : value;
+  calendar.max = format(moscowToday());
+  calendar.value = format(anchor);
+  calendar.setAttribute('aria-label', {day: 'Выберите день', week: 'Выберите неделю', month: 'Выберите месяц'}[mode]);
+}
+
+function selectCalendarPeriod() {
+  if (!calendar.value || !calendar.validity.valid) return syncCalendar();
+  if (calendar.type === 'week') {
+    const [year, week] = calendar.value.split('-W').map(Number);
+    const monday = new Date(Date.UTC(year, 0, 4));
+    monday.setUTCDate(4 - (monday.getUTCDay() + 6) % 7 + (week - 1) * 7);
+    anchor = isoDate(monday);
+  } else {
+    anchor = calendar.value + (calendar.type === 'month' ? '-01' : '');
+  }
+  loadOrders();
+}
+
 function reportRange(value) {
   const start = new Date(value + 'T00:00:00Z');
   const mode = periodFilter.value;
@@ -95,7 +130,7 @@ async function loadOrders() {
   renderOrdersTable();
   table.innerHTML = '<tr><td class="text-secondary py-3">Загрузка…</td></tr>';
   saveOrdersFilters();
-  const range = reportRange(moscowToday());
+  const range = reportRange(anchor);
   loadOrderMetrics();
   const query = new URLSearchParams({
     period: periodFilter.value, date_from: range.from, date_to: range.to,
@@ -483,7 +518,7 @@ function renderOrderMetrics(data, status = '') {
 async function loadOrderMetrics() {
   const version = ++metricsVersion;
   const query = new URLSearchParams({
-    period: periodFilter.value, marketplace: marketplace.value, brand: brandFilter.value,
+    anchor_date: anchor, period: periodFilter.value, marketplace: marketplace.value, brand: brandFilter.value,
   });
   renderOrderMetrics(null, 'Загружаем показатели…');
   for (let attempt = 0; attempt < 45 && version === metricsVersion; attempt++) {
@@ -623,7 +658,9 @@ async function initDevelopmentOrders() {
       loadOrderMetrics();
     });
     brandFilter.addEventListener('change', loadOrders);
-    periodFilter.addEventListener('change', loadOrders);
+    syncCalendar();
+    calendar.addEventListener('change', selectCalendarPeriod);
+    periodFilter.addEventListener('change', () => { syncCalendar(); loadOrders(); });
     document.getElementById('ordersFilters').hidden = false;
     Chart.defaults.color = CHART_C.tick;
     await loadOrders();
