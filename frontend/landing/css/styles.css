@@ -185,10 +185,10 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   text-transform: uppercase;
 }
 .nav a { text-decoration: none; }
-.nav-left { display: grid; gap: 18px; min-width: 0; }
-.nav-right { display: flex; gap: 40px; align-items: center; flex-shrink: 0; }
 .nav-home { align-items: start; gap: 16px; }
-.nav-home .nav-right { padding-top: 8px; }
+.nav-home > .nav-brand { flex-shrink: 0; }
+.nav-right { display: grid; justify-items: end; gap: 14px; min-width: 0; }
+.nav-actions { display: flex; gap: 40px; align-items: center; }
 .nav-logo {
   font: 600 20px/1 var(--head);
   letter-spacing: -.02em;
@@ -201,7 +201,7 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   font: 500 .53em/1.1 var(--head);
   letter-spacing: 0;
 }
-.nav-contact { display: grid; justify-items: start; gap: 5px; }
+.nav-contact { display: grid; justify-items: end; gap: 5px; text-align: right; }
 .nav-phone { white-space: nowrap; }
 .nav-address {
   color: var(--muted);
@@ -237,7 +237,13 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
 @media (max-width: 899.98px) {
   .nav { padding-top: 20px; padding-bottom: 20px; font-size: 12px; }
   .nav-logo:not(.nav-brand) { font-size: 17px; }
-  .nav-left { gap: 14px; }
+  .nav-home { gap: 10px; }
+  .nav-right { gap: 12px; }
+  .nav-contact { letter-spacing: 0; }
+}
+@media (max-width: 359px) {
+  .nav-home { padding-inline: 14px; }
+  .nav-phone { font-size: 11px; }
 }
 
 /* Fullscreen menu (open state not specced in the mockup — kept in the same visual system) */
