@@ -202,13 +202,16 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   letter-spacing: 0;
 }
 .nav-phone { white-space: nowrap; }
-.nav-address {
+.nav .nav-address {
   color: var(--muted);
   font: 400 1em/1.4 var(--text);
   letter-spacing: 0;
   text-align: right;
+  text-decoration: underline;
+  text-underline-offset: .2em;
   text-transform: none;
 }
+.nav .nav-address:hover, .nav .nav-address:focus-visible { color: var(--ink); }
 .nav-burger {
   display: flex;
   align-items: center;
