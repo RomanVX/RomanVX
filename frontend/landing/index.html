@@ -8,19 +8,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=90f3d47525cf">
+<link rel="stylesheet" href="css/styles.css?v=e62fe009cdad">
 </head>
 <body>
 
 <!-- NAV -->
-<header class="nav wrap">
-  <nav class="nav-links d-only" aria-label="Основная навигация">
-    <a href="#">Фулфилмент</a>
-    <a href="#contact">Контакты</a>
-  </nav>
-  <div class="nav-logo">Market Partners</div>
+<header class="nav nav-home wrap">
+  <div class="nav-left">
+    <div class="nav-logo nav-brand" lang="en">Market Partners <span>Fulfilment</span></div>
+    <div class="nav-contact">
+      <a class="nav-phone" href="tel:+79850971888">+7 985 097-18-88</a>
+      <p class="nav-address">Склад в Чехове, МО · Полиграфистов, 1</p>
+    </div>
+  </div>
   <div class="nav-right">
-    <a class="nav-phone d-only muted" href="tel:+79850971888">+7 985 097-18-88</a>
     <a class="d-only" href="#calc">Рассчитать</a>
     <button class="nav-burger" type="button" id="menu-open" aria-haspopup="dialog" aria-controls="menu">Меню <span class="burger-icon" aria-hidden="true"></span></button>
   </div>
@@ -29,11 +30,11 @@
 <!-- MOBILE / FULLSCREEN MENU -->
 <div class="menu" id="menu" role="dialog" aria-modal="true" aria-label="Меню" hidden>
   <div class="menu-top wrap">
-    <span class="nav-logo">Market Partners</span>
+    <span class="nav-logo nav-brand" lang="en">Market Partners <span>Fulfilment</span></span>
     <button class="nav-burger" type="button" id="menu-close">Закрыть <span class="burger-close" aria-hidden="true"></span></button>
   </div>
   <nav class="menu-links wrap" aria-label="Меню">
-    <a href="#">Фулфилмент</a>
+    <a href="#" data-menu-close>Фулфилмент</a>
     <a href="#calc" data-menu-close>Рассчитать стоимость</a>
     <a href="#migration" data-menu-close>Переход с FBO</a>
     <a href="#contact" data-menu-close>Контакты</a>
@@ -45,10 +46,6 @@
 
 <!-- HERO -->
 <section class="hero wrap">
-  <div class="hero-kickers mono-label">
-    <span class="d-only">Склад в Чехове, МО · Полиграфистов, 1</span>
-    <span>Wildberries · Ozon</span>
-  </div>
   <h1 class="hero-title">ФУЛФИЛМЕНТ <span class="hero-cycle">ПОЛНОГО ЦИКЛА</span></h1>
   <p class="hero-sub">для Wildberries и Ozon</p>
   <div class="hero-cta">
