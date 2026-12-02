@@ -5008,6 +5008,13 @@ async def mp_proxy(request: Request, body: dict):
         import wb_client
         base = wb_client.COMMON_BASE if mp == "wbc" else wb_client.PRICES_BASE
         headers = wb_client._headers()
+    elif mp == "wb_supplies":
+        allowed = {("GET", "/api/v1/warehouses"), ("GET", "/api/v1/transit-tariffs"),
+                   ("POST", "/api/v1/acceptance/options")}
+        if (str(body.get("method") or "GET").upper(), path) not in allowed:
+            raise HTTPException(422, "Неизвестный метод планирования поставок WB")
+        import wb_client
+        base, headers = "https://supplies-api.wildberries.ru", wb_client._headers()
     elif mp == "wbf":                # вопросы и отзывы WB
         import reviews_client
         base = "https://feedbacks-api.wildberries.ru"
