@@ -28,6 +28,18 @@
 .service-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 24px; margin-top: 24px; }
 .service-detail-grid h3 { font: 600 18px/1.2 var(--head); margin-bottom: 8px; }
 .service-detail-grid p { color: var(--body); }
+.service-estimate { margin-top: 20px; max-width: 720px; }
+.service-estimate dl { margin: 18px 0; }
+.service-estimate dl div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.service-estimate dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.service-estimate-total { font: 600 clamp(20px, 3vw, 29px)/1.2 var(--head); }
+.service-estimate-note { margin: 10px 0 20px; color: var(--muted); font-size: 15px; }
 .service-detail-links { display: flex; flex-wrap: wrap; gap: 18px 26px; padding-block: 24px; }
 .service-detail-footer { font-size: 14px; border-top: 1px solid var(--line); }
 
