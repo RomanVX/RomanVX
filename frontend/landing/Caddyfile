@@ -57,6 +57,14 @@
 
 marketpartners.ru, www.marketpartners.ru {
     encode gzip
+    @landingWww {
+        host www.marketpartners.ru
+        path / /fbs /fbs/ /fbo /fbo/ /robots.txt /sitemap.xml
+    }
+    redir @landingWww https://marketpartners.ru{uri} 308
+    redir /index.html https://marketpartners.ru/ 308
+    redir /fbs/index.html https://marketpartners.ru/fbs/ 308
+    redir /fbo/index.html https://marketpartners.ru/fbo/ 308
     # «Упаковка КИЗ» склада: marketpartners.ru/kiz → сервис МПФИТ на Render.
     # Отдельные handle с одним путём — Caddy ставит их раньше общего /api/*.
     handle /kiz {

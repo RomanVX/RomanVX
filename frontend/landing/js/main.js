@@ -142,6 +142,8 @@
     });
   }
 
+  if (new URLSearchParams(location.search).get('mode') === 'fbo') selectCalcMode('fbo');
+
   modeButtons.forEach(button => button.addEventListener('click', () => selectCalcMode(button.dataset.calcMode)));
   document.querySelectorAll('[data-calc-link]').forEach(link => {
     link.addEventListener('click', () => selectCalcMode(link.dataset.calcLink));

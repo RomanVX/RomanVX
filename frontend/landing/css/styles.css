@@ -395,6 +395,7 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
 }
 .service-pricing strong { color: var(--ink); }
 .service-pricing .link-mono { justify-self: start; }
+.service-links { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; }
 
 @media (max-width: 899.98px) {
   .s-tariff { margin-top: 24px; }
