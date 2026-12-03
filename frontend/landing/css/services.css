@@ -41,7 +41,7 @@
   letter-spacing: -.025em;
 }
 .service-detail-hero .lead { max-width: 46ch; margin-block: 24px 28px; }
-.service-detail-hero img { width: 100%; aspect-ratio: 1 / 1; height: auto; object-fit: cover; }
+.service-detail-hero img { width: 100%; aspect-ratio: 1 / 1; height: auto; object-fit: contain; }
 .service-detail-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; }
 
 .service-detail-section { padding-block: clamp(36px, 6vw, 80px); border-top: 1px solid var(--line); }
