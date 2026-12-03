@@ -372,8 +372,13 @@
       try {
         const r = await fetch('/api/landing/lead', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         const j = await r.json().catch(() => ({}));
-        if (r.ok && j.ok) { note.textContent = 'Заявка отправлена. Ответим в рабочий день.'; form.reset(); }
-        else note.textContent = j.error || 'Не удалось отправить, напишите нам в Telegram.';
+        if (r.ok && j.ok) {
+          note.textContent = 'Заявка отправлена. Ответим в рабочий день.';
+          form.reset();
+          document.dispatchEvent(new Event('mp:lead-sent'));
+        } else {
+          note.textContent = j.error || 'Не удалось отправить, напишите нам в Telegram.';
+        }
       } catch (err) {
         note.textContent = 'Не удалось отправить, напишите нам в Telegram.';
       } finally { btn.disabled = false; }

@@ -50,6 +50,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css?v=99ff0a338145">
+<script defer src="js/metrika.js?v=7f9fe1cd5951"></script>
 </head>
 <body>
 
@@ -235,8 +236,8 @@
       <form class="calc-form" data-form>
         <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
         <div class="calc-form-fields">
-          <input type="text" name="name" placeholder="Имя" autocomplete="name">
-          <input type="text" name="contact" placeholder="Телефон или Telegram" autocomplete="tel">
+          <input class="ym-disable-keys" type="text" name="name" placeholder="Имя" autocomplete="name">
+          <input class="ym-disable-keys" type="text" name="contact" placeholder="Телефон или Telegram" autocomplete="tel">
         </div>
         <label class="calc-consent"><input type="checkbox" name="consent" required>Даю согласие на обработку моих персональных данных в соответствии с <a href="privacy.html" target="_blank">политикой конфиденциальности</a></label>
         <button class="btn btn-light" type="submit">Зафиксировать этот расчёт со скидкой 10% на первый месяц</button>
@@ -284,8 +285,8 @@
       <form class="calc-form" data-form data-fbo-form>
         <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
         <div class="calc-form-fields">
-          <input type="text" name="name" placeholder="Имя" autocomplete="name">
-          <input type="text" name="contact" placeholder="Телефон или Telegram" autocomplete="tel">
+          <input class="ym-disable-keys" type="text" name="name" placeholder="Имя" autocomplete="name">
+          <input class="ym-disable-keys" type="text" name="contact" placeholder="Телефон или Telegram" autocomplete="tel">
         </div>
         <label class="calc-consent"><input type="checkbox" name="consent" required>Даю согласие на обработку моих персональных данных в соответствии с <a href="privacy.html" target="_blank">политикой конфиденциальности</a></label>
         <button class="btn btn-light" type="submit">Отправить заявку на FBO</button>
@@ -503,8 +504,8 @@
     </div>
     <form class="cta-form" data-form>
       <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
-      <input type="text" name="name" placeholder="Имя" autocomplete="name">
-      <input type="text" name="contact" placeholder="Телефон или Telegram" autocomplete="tel">
+      <input class="ym-disable-keys" type="text" name="name" placeholder="Имя" autocomplete="name">
+      <input class="ym-disable-keys" type="text" name="contact" placeholder="Телефон или Telegram" autocomplete="tel">
       <div class="cta-topics" role="group" aria-label="Тема заявки">
         <button class="chip is-active" type="button" aria-pressed="true"><span class="d-only">Расчёт тарифа</span><span class="m-only">Расчёт</span></button>
         <button class="chip" type="button" aria-pressed="false">Консультация</button>
@@ -536,7 +537,7 @@
   <button class="cookie-ok" type="button" id="cookie-ok">Хорошо</button>
 </div>
 
-<script src="js/main.js?v=a1a4090bb08c"></script>
+<script src="js/main.js?v=09cbe06c95e5"></script>
 <script src="js/cookie.js"></script>
 </body>
 </html>
