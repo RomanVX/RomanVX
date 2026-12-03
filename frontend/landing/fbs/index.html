@@ -14,8 +14,11 @@
 <meta property="og:description" content="Хранение товаров, обработка заказов, упаковка и ежедневная отгрузка по FBS для Wildberries и Ozon. Склад Market Partners в Чехове, калькулятор ставки за заказ.">
 <meta property="og:url" content="https://marketpartners.ru/fbs/">
 <meta property="og:image" content="https://marketpartners.ru/assets/shipping.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../css/styles.css?v=99ff0a338145">
-<link rel="stylesheet" href="../css/services.css?v=3de652fa3f6d">
+<link rel="stylesheet" href="../css/services.css?v=0cdf8925917a">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -71,22 +74,24 @@
 <body>
 <header class="wrap service-detail-nav">
   <a class="nav-logo nav-brand" href="../" lang="en">Market Partners <span>Fulfilment</span></a>
-  <a class="link-mono" href="tel:+79850971888">+7 985 097-18-88</a>
+  <a class="nav-phone mono-label" href="tel:+79850971888">+7 985 097-18-88</a>
 </header>
 <main class="wrap service-detail">
-  <nav class="service-breadcrumb" aria-label="Навигация по разделам"><a href="../">Главная</a> / <span aria-current="page">FBS</span></nav>
+  <nav class="service-breadcrumb mono-label" aria-label="Навигация по разделам"><a href="../">Главная</a> <a href="../fbs/" aria-current="page">FBS</a> <a href="../fbo/">FBO</a></nav>
   <section class="service-detail-hero">
-    <div><h1>Фулфилмент FBS для Wildberries и Ozon</h1><p class="lead">Храним товары на складе в Чехове и собираем заказы по мере поступления. Упаковываем, маркируем и передаём заказы маркетплейсу.</p><a class="btn btn-dark" href="../?mode=fbs#calc">Рассчитать стоимость FBS</a></div>
+    <div><h1>Фулфилмент FBS <span class="service-marketplaces">для Wildberries и Ozon</span></h1><p class="lead">Храним товары на складе в Чехове и собираем заказы по мере поступления. Упаковываем, маркируем и передаём заказы маркетплейсу.</p><div class="service-detail-hero-actions"><a class="btn btn-dark" href="../?mode=fbs#calc">Рассчитать стоимость FBS</a><a class="link-mono" href="#example">Пример расчёта ↓</a></div></div>
     <img src="../assets/shipping.jpg" width="1057" height="1400" alt="Отгрузка заказов со склада Market Partners" decoding="async">
   </section>
-  <section class="service-detail-section"><h2>Как обрабатываем заказы FBS</h2><div class="service-detail-grid"><div><h3>Приёмка и хранение</h3><p>Принимаем поставку, разбираем моно-короба до трёх артикулов и размещаем товары на складе. Остатки учитываем в складской системе и регулярно проводим инвентаризацию.</p></div>
+  <section class="service-detail-section"><h2 class="h2-lg">Как обрабатываем заказы FBS</h2><div class="service-detail-grid"><div><h3>Приёмка и хранение</h3><p>Принимаем поставку, разбираем моно-короба до трёх артикулов и размещаем товары на складе. Остатки учитываем в складской системе и регулярно проводим инвентаризацию.</p></div>
 <div><h3>Сборка и маркировка</h3><p>Обрабатываем заказы в единой системе, подбираем товар и наносим стикер маркетплейса. Маркировку товара штрихкодом или КИЗ и дополнительную упаковку можно включить в расчёт отдельно.</p></div>
-<div><h3>Передача маркетплейсу</h3><p>Ежедневно отгружаем заказы в ПВЗ. При объёме от 1 000 заказов в день в расчёте доступна ежедневная отгрузка в сортировочный центр.</p></div></div></section><section class="service-detail-section"><h2>Что влияет на стоимость FBS</h2><div class="service-detail-grid"><div><h3>Ставка за заказ</h3><p>Тариф зависит от объёма заказов в день и веса товара. Для объёма меньше 100 заказов в день действуют индивидуальные условия.</p></div>
+<div><h3>Передача маркетплейсу</h3><p>Ежедневно отгружаем заказы в ПВЗ. При объёме от 1 000 заказов в день в расчёте доступна ежедневная отгрузка в сортировочный центр.</p></div></div></section><section class="service-detail-section"><h2 class="h2-lg">Что влияет на стоимость FBS</h2><div class="service-detail-grid"><div><h3>Ставка за заказ</h3><p>Тариф зависит от объёма заказов в день и веса товара. Для объёма меньше 100 заказов в день действуют индивидуальные условия.</p></div>
 <div><h3>Дополнительные работы</h3><p>В калькуляторе можно учесть хрупкий товар, маркировку, упаковку в бабл-плёнку с курьерским пакетом и отгрузку два раза в день.</p></div></div></section>
-  <section class="service-detail-section" id="example">
-    <h2>Пример расчёта FBS</h2>
-    <div class="service-estimate">
+  <section class="service-detail-section service-estimate-section" id="example">
+    <div class="service-estimate-context">
+      <h2 class="h2-lg">Пример расчёта FBS</h2>
       <p class="lead">500 заказов в день, товар весом до 1 кг, упаковка в бабл-плёнку с курьерским пакетом и маркировка штрихкодом.</p>
+    </div>
+    <div class="service-estimate">
       <dl>
         <div><dt>Базовая ставка</dt><dd>50 ₽</dd></div>
         <div><dt>Упаковка</dt><dd>10 ₽</dd></div>
@@ -94,7 +99,7 @@
       </dl>
       <p class="service-estimate-total">≈ 63 ₽ за заказ · 31 500 ₽ в день</p>
       <p class="service-estimate-note">Предварительный расчёт. Итоговая ставка зависит от объёма, веса товара и выбранных услуг.</p>
-      <a class="link-mono" href="../?mode=fbs#calc">Рассчитать по своим параметрам →</a>
+      <a class="btn btn-light" href="../?mode=fbs#calc">Рассчитать по своим параметрам →</a>
     </div>
   </section>
   <nav class="service-detail-links" aria-label="Стоимость и другие услуги">
