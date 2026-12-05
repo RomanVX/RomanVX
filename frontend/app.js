@@ -1862,7 +1862,7 @@ function renderOrdersSummary() {
   const up = movers.filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 5);
   const down = movers.filter(x => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 5);
   const mvList = (arr, title, cls) => `<div class="fw-semibold small mb-1 ${cls}">${title}</div>` + (arr.length ? arr.map(x => `
-      <div class="d-flex align-items-baseline gap-2 py-1 border-bottom small" style="border-color:var(--border)!important">
+      <div class="ord-mover d-flex align-items-baseline gap-2 py-1 border-bottom small" style="border-color:var(--border)!important">
         <span class="text-truncate" style="min-width:0;flex:1" title="${esc(x.s.name || '')}"><b>${esc(x.s.sku)}</b> <span class="text-secondary">${esc(x.s.name || '')}</span></span>
         <span class="text-nowrap">${_fmtShort(x.cur)}</span>
         <span class="text-nowrap mc-delta ${x.d > 0 ? 'up' : 'down'}" style="min-width:64px;text-align:right">${x.d > 0 ? '+' : '−'}${_fmtShort(Math.abs(x.d))}</span>
@@ -1884,9 +1884,47 @@ function renderOrdersSummary() {
       ${brandTbl ? `<div class="col-12 col-lg-5">${brandTbl}</div>` : ''}
       ${moversCard ? `<div class="col-12 ${brandTbl ? 'col-lg-7' : ''}">${moversCard}</div>` : ''}
     </div>`;
-  _renderOrdDaysChart(dd, mp);
+  // анимация — только при первом показе / смене площадки или бренда; фоновые
+  // перерисовки с теми же настройками не дёргают экран
+  const animKey = mp + '|' + (getGlobalBrand() || '');
+  const animCards = _ordAnim.cards !== animKey;
+  const animChart = !!dd && _ordAnim.chart !== animKey;
+  _ordAnim.cards = animKey;
+  if (dd) _ordAnim.chart = animKey;
+  if (animCards) _ordAnimateSummary(box);
+  _renderOrdDaysChart(dd, mp, animChart);
 }
-function _renderOrdDaysChart(dd, mp) {
+
+// ── Анимация сводки: карточки и строки всплывают по очереди, суммы «набегают» ──
+const _ordAnim = { cards: null, chart: null };
+const _reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function _ordAnimateSummary(box) {
+  if (_reducedMotion()) return;
+  const items = box.querySelectorAll('.metric-card, .ord-sum-tbl tbody tr, .ord-mover');
+  items.forEach((el, i) => {
+    el.style.setProperty('--d', `${Math.min(i, 24) * 45}ms`);
+    el.classList.remove('anim-in'); void el.offsetWidth; el.classList.add('anim-in');
+  });
+  box.querySelectorAll('.metric-card .mc-val').forEach(_countUp);
+}
+// «6 144 669 ₽» / «47%»: число растёт от нуля, формат и суффикс сохраняются
+function _countUp(el) {
+  const m = el.textContent.match(/^(\D*?)(\d[\d\s\u00a0\u202f]*\d|\d)(\D*)$/);
+  if (!m || el.children.length) return;
+  const target = parseInt(m[2].replace(/\D/g, ''), 10);
+  if (!target) return;
+  const sep = (m[2].match(/[\s\u00a0\u202f]/) || [''])[0];
+  const show = v => m[1] + String(v).replace(/\B(?=(\d{3})+(?!\d))/g, sep) + m[3];
+  const t0 = performance.now(), dur = 900;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur);
+    el.textContent = show(Math.round(target * (1 - Math.pow(1 - k, 3))));
+    if (k < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  el.textContent = show(0);
+  requestAnimationFrame(step);
+}
+function _renderOrdDaysChart(dd, mp, animate = false) {
   const cv = document.getElementById('ordDaysChart');
   if (charts.ordDays) { try { charts.ordDays.destroy(); } catch (e) {} charts.ordDays = null; }
   if (!cv || !dd) return;
@@ -1900,7 +1938,12 @@ function _renderOrdDaysChart(dd, mp) {
   });
   charts.ordDays = new Chart(cv.getContext('2d'), {
     type: 'bar', data: { labels, datasets },
-    options: { responsive: true, maintainAspectRatio: false, animation: false,
+    options: { responsive: true, maintainAspectRatio: false,
+      // столбики вырастают снизу по очереди слева направо
+      animation: animate && !_reducedMotion() ? {
+        duration: 700, easing: 'easeOutQuart',
+        delay: c => (c.type === 'data' && c.mode === 'default') ? c.dataIndex * 55 + c.datasetIndex * 20 : 0,
+      } : false,
       plugins: { legend: { display: mps.length > 1, position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
                  tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtRub(c.raw)}` } } },
       scales: { x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } },
