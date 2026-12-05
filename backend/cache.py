@@ -92,16 +92,20 @@ async def _refresh() -> None:
     fetch_to   = datetime.utcnow()
     _log.info("Fetching WB API: last %d days", MAX_DAYS)
     try:
-        sales, orders, stocks = await asyncio.gather(
-            wb_client.get_sales(fetch_from, fetch_to),
-            wb_client.get_orders(fetch_from, fetch_to),
-            wb_client.get_stocks(),
-        )
+        # по очереди, а не gather: сырой JSON продаж и заказов за 90 дней у
+        # крупного кабинета — сотни МБ до «похудения» (_slim_rows); три ответа
+        # одновременно давали пик, который glibc потом не отдаёт ОС
+        import gc
+        import heavy
+        sales = await wb_client.get_sales(fetch_from, fetch_to)
+        gc.collect(); heavy.trim()
+        orders = await wb_client.get_orders(fetch_from, fetch_to)
+        gc.collect(); heavy.trim()
+        stocks = await wb_client.get_stocks()
         _store.sales      = sales
         _store.orders     = orders
         _store.stocks     = stocks
         _store.fetched_at = time.monotonic()
-        import heavy
         _log.info("Cache refreshed: %d sales, %d orders, %d stocks (rss %.0f МБ)",
                   len(sales), len(orders), len(stocks), heavy.rss_mb())
         try:
@@ -117,6 +121,7 @@ async def _refresh() -> None:
                 {"sales": sales, "orders": orders, "stocks": stocks})
         except Exception as exc:
             _log.warning("wb_raw snapshot save failed: %s", exc)
+        gc.collect(); heavy.trim()
     except Exception as exc:
         stale = bool(_store.sales or _store.orders)
         _log.warning("WB API refresh failed (%s) — %s", exc,

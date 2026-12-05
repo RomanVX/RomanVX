@@ -23,6 +23,29 @@ async def guard(coro, name: str = ""):
             return await coro
         finally:
             gc.collect()
+            trim()
+
+
+_libc = None
+
+
+def trim() -> None:
+    """Возвращает ОС память, освобождённую после тяжёлой сборки.
+
+    glibc держит освобождённые куски в своих аренах, и RSS после пика
+    (загрузка снапшота, разбор JSON) не опускается — процесс «ступеньками»
+    дорастает до лимита и получает OOM. malloc_trim(0) отдаёт свободные
+    страницы обратно; на не-glibc системах просто ничего не делает."""
+    global _libc
+    if _libc is False:
+        return
+    try:
+        if _libc is None:
+            import ctypes
+            _libc = ctypes.CDLL("libc.so.6")
+        _libc.malloc_trim(0)
+    except Exception:
+        _libc = False
 
 
 def rss_mb() -> float:

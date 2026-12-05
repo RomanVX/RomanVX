@@ -193,6 +193,14 @@ _wb_by_day: dict = {}   # rrDate → суммы (для сверки с неде
 _detail_last_error: str = ""
 _detail_snap_checked: bool = False  # снапшот из БД пробуем поднять один раз
 _detail_force: bool = False  # «Перекачать»: скачать все месяцы окна заново
+# Месяц → когда его последний раз запрашивали у WB (даже если пришло 0 строк).
+# Окно P&L захватывает неделю вперёд, поэтому в начале месяца в нём есть месяц,
+# по которому WB ещё не сформировал ни одной недели: пустой ответ не
+# сохраняется в БД, и без этой отметки месяц считался «недостающим» вечно —
+# каждый прогрев/открытие Финансов запускал полную перекачку с двойной
+# загрузкой всех строк из БД (OOM tl-dashboard, 12.2026).
+_detail_checked: dict = {}
+_DETAIL_RECHECK = 6 * 3600   # пустой/неудачный месяц спрашиваем не чаще раза в 6 ч
 
 
 def _month_key(mk: str) -> str:
@@ -254,15 +262,25 @@ def _migrate_legacy_snapshot() -> int:
 
 def _detail_months_needed(date_from: str, date_to: str) -> list[str]:
     """Месяцы окна, которых нет в кеше/БД или которые ещё открыты и старше TTL."""
-    have = _detail_cache.get("have") or {}
+    return _months_to_fetch(_months_between(date_from, date_to),
+                            _detail_cache.get("have") or {})
+
+
+def _months_to_fetch(months: list[str], have: dict, force: bool = False) -> list[str]:
+    """Какие месяцы окна качать у WB: отсутствующие в БД и открытые старше TTL.
+    Месяц, который недавно уже спрашивали (в т.ч. с пустым ответом), не
+    качаем повторно до _DETAIL_RECHECK."""
     now = _time.time()
     need = []
-    for mk in _months_between(date_from, date_to):
+    for mk in months:
         m_end = (datetime.strptime(mk + "-01", "%Y-%m-%d") + timedelta(days=32)).replace(day=1)
         closed = (datetime.utcnow() - m_end).days > 45
         fresh = mk in have and now - have[mk] < _DETAIL_TTL
-        if mk not in have or (not closed and not fresh):
+        if force:
             need.append(mk)
+        elif mk not in have or (not closed and not fresh):
+            if now - _detail_checked.get(mk, 0) >= _DETAIL_RECHECK:
+                need.append(mk)
     return need
 
 
@@ -284,8 +302,11 @@ async def _detail_load_snapshot(cache_key: str) -> None:
         parts: dict = {}
         rows, have = await asyncio.to_thread(_assemble_months, months, parts)
         if rows or parts:
-            _detail_cache = {"key": cache_key, "rows": rows, "have": have, "parts": parts}
+            _detail_cache = {"key": cache_key, "rows": rows, "have": have, "parts": parts,
+                             "months": months}
             _detail_cache_ts = _time.monotonic()
+            import heavy as _heavy
+            _heavy.trim()   # отдать ОС пик распаковки снапшотов
             _log.info("Detail поднят из помесячных снапшотов: %d строк, месяцы %s",
                       len(rows), ",".join(sorted(have)))
     except Exception as e:
@@ -430,37 +451,47 @@ async def _fetch_detail_bg(date_from: str, date_to: str) -> None:
     _detail_fetching = True
     try:
         cache_key = f"{date_from}_{date_to}"
-        # при ежедневной перекачке в памяти живут ДВА комплекта строк (старый
-        # detail + новый). Если память уже поджата — жертвуем стейлом: старые
-        # строки есть в снапшоте БД, а OOM убил бы всё (17.07: rss 516 → 502)
         import gc
         import heavy as _heavy
-        if _detail_cache.get("rows") and _heavy.rss_mb() > 340:
-            _log.info("detail refetch: rss %.0f МБ — освобождаю старый кеш "
-                      "(%d строк) перед перекачкой", _heavy.rss_mb(),
-                      len(_detail_cache.get("rows", [])))
-            _detail_cache = {}
-            gc.collect()
         async with _detail_lock:
             import snapshot as _snapmod
             import wb_client
             months = _months_between(date_from, date_to)
             await asyncio.to_thread(_migrate_legacy_snapshot)
-            _old, have = await asyncio.to_thread(_assemble_months, months, {})
-            del _old
+            # Даты месяцев в БД берём из уже поднятого кеша: раньше ради них
+            # из БД целиком грузились все строки открытых месяцев (у крупного
+            # кабинета ~0,5 ГБ в пике), и так — на каждой проверке.
+            have = dict(_detail_cache.get("have") or {})
+            cached_months = _detail_cache.get("months") or (
+                _months_between(*_detail_cache["key"].split("_"))
+                if _detail_cache.get("key") else [])
+            if not _detail_cache.get("rows") and not _detail_cache.get("parts"):
+                parts0: dict = {}
+                rows0, have = await asyncio.to_thread(_assemble_months, months, parts0)
+                _detail_cache = {"key": cache_key, "rows": rows0, "have": have,
+                                 "parts": parts0, "months": months}
+                _detail_cache_ts = _time.monotonic()
+                cached_months = months
+                del rows0, parts0
             now = _time.time()
             # закрытые месяцы (закончились > 45 дней назад), которые уже лежат
             # в БД, не перекачиваем; свежие и отсутствующие — качаем помесячно.
             # force (кнопка «Перекачать») — всё окно заново.
-            need = []
-            for mk in months:
-                m_end = (datetime.strptime(mk + "-01", "%Y-%m-%d") + timedelta(days=32)).replace(day=1)
-                closed = (datetime.utcnow() - m_end).days > 45
-                fresh = mk in have and now - have[mk] < _DETAIL_TTL
-                if _detail_force or mk not in have or (not closed and not fresh):
-                    need.append(mk)
+            need = _months_to_fetch(months, have, force=_detail_force)
+            # при перекачке в памяти живут ДВА комплекта строк (старый
+            # detail + новый). Если память уже поджата — жертвуем стейлом: старые
+            # строки есть в снапшоте БД, а OOM убил бы всё (17.07: rss 516 → 502)
+            if need and _detail_cache.get("rows") and _heavy.rss_mb() > 340:
+                _log.info("detail refetch %s: rss %.0f МБ — освобождаю старый кеш "
+                          "(%d строк) перед перекачкой", ",".join(need), _heavy.rss_mb(),
+                          len(_detail_cache.get("rows", [])))
+                _detail_cache = {}
+                gc.collect()
+                _heavy.trim()
+            changed = False
             failed: list[str] = []
             for mk in need:
+                _detail_checked[mk] = _time.time()
                 d0 = datetime.strptime(mk + "-01", "%Y-%m-%d")
                 d1 = min((d0 + timedelta(days=32)).replace(day=1) - timedelta(days=1),
                          datetime.strptime(date_to, "%Y-%m-%d"))
@@ -472,21 +503,44 @@ async def _fetch_detail_bg(date_from: str, date_to: str) -> None:
                         await asyncio.to_thread(_snapmod.save_rows, _month_key(mk),
                                                 {"ts": now, "month": mk}, part)
                         have[mk] = now
+                        changed = True
                         # месяц перекачан — его замороженные итоги пересчитаются
                         await asyncio.to_thread(_invalidate_part, mk)
                     _log.info("Detail via statistics-api %s: %d rows", mk, len(part))
+                    del part
                 except Exception as e:
                     failed.append(f"{mk}: {str(e)[:100]}")
                     _log.warning("statistics-api detail %s failed: %s", mk, e)
+                    # ошибка (лимит/таймаут) — повторить через 30 мин, а не через 6 ч
+                    _detail_checked[mk] = _time.time() - _DETAIL_RECHECK + 1800
+                gc.collect()
+                _heavy.trim()
                 from config import USE_MOCK as _mock
                 if not _mock:     # демо-данные генерируются локально — без пауз
                     await asyncio.sleep(62)   # лимит 1 req/мин на метод
-            parts: dict = {}
-            rows, have = await asyncio.to_thread(_assemble_months, months, parts)
-            if not rows and not parts:
-                rows = await wb_finance_client.get_detailed_report(date_from, date_to)
-                _log.info("Detail via finance-api: %d rows", len(rows))
-            _detail_cache = {"key": cache_key, "rows": rows, "have": have, "parts": parts}
+            if (changed or set(months) != set(cached_months)
+                    or not (_detail_cache.get("rows") or _detail_cache.get("parts"))):
+                # новые строки или сдвинулось окно — пересобираем из БД, сначала
+                # отпустив старый комплект (иначе в пике две копии)
+                _detail_cache = {}
+                gc.collect()
+                _heavy.trim()
+                parts: dict = {}
+                rows, have = await asyncio.to_thread(_assemble_months, months, parts)
+                if not rows and not parts:
+                    rows = await wb_finance_client.get_detailed_report(date_from, date_to)
+                    _log.info("Detail via finance-api: %d rows", len(rows))
+                _detail_cache = {"key": cache_key, "rows": rows, "have": have,
+                                 "parts": parts, "months": months}
+                del rows, parts
+                gc.collect()
+                _heavy.trim()
+            else:
+                # WB ничего нового не дал (напр. месяц ещё без сформированных
+                # недель) — строки в памяти актуальны, меняем только ключ окна
+                _detail_cache["key"] = cache_key
+                _detail_cache["have"] = have
+                _detail_cache["months"] = months
             _detail_cache_ts = _time.monotonic()
             _detail_last_error = ("не скачались: " + "; ".join(failed))[:300] if failed else ""
             _detail_force = False
