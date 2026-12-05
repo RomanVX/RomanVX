@@ -329,12 +329,21 @@ async def sync_stock_snapshot(force: bool = False):
         return
     msk = now + timedelta(hours=3)
     day, taken = msk.strftime("%Y-%m-%d"), msk.strftime("%Y-%m-%d %H:%M")
-    rows = []
+    rows, ok, failed = [], [], []
     for (cid,) in db.fetchall("SELECT id FROM m_companies"):
-        prods = {p["id"]: p for p in await mp.paginate(
-            "/v1/products/list", flt={"company_id": cid}, limit=100, max_pages=100)}
-        for s in await mp.paginate("/v1/products/stocks", flt={"company_id": cid},
-                                   limit=100, max_pages=100):
+        # ошибка одного контрагента (например, 403 у отключённой компании) не
+        # должна ронять снимок всех остальных: пропускаем его и идём дальше
+        try:
+            prods = {p["id"]: p for p in await mp.paginate(
+                "/v1/products/list", flt={"company_id": cid}, limit=100, max_pages=100)}
+            stocks = await mp.paginate("/v1/products/stocks", flt={"company_id": cid},
+                                       limit=100, max_pages=100)
+        except Exception as e:
+            failed.append(cid)
+            _log.warning("stock snapshot: company %s skipped: %s", cid, str(e)[:120])
+            continue
+        ok.append(cid)
+        for s in stocks:
             p = prods.get(s.get("product_id")) or {}
             free = sum(int(x.get("free") or 0) for x in s.get("stocks") or [])
             booked = sum(int(x.get("booked") or 0) for x in s.get("stocks") or [])
@@ -345,14 +354,19 @@ async def sync_stock_snapshot(force: bool = False):
                          free, booked, taken))
     if not rows:
         return
-    # день перезаписываем целиком: товар, который ушёл в ноль, не должен висеть
-    db.execute("DELETE FROM m_stock_snap WHERE snap_date = ?", (day,))
+    # день перезаписываем по успешно прочитанным контрагентам: товар, который
+    # ушёл в ноль, не должен висеть, а данные пропущенных сохраняются
+    marks = ",".join("?" * len(ok))
+    db.execute(f"DELETE FROM m_stock_snap WHERE snap_date = ? AND company_id IN ({marks})",
+               (day, *ok))
     db.executemany(
         "INSERT INTO m_stock_snap (snap_date, product_id, company_id, article, name, "
         "barcodes, free, booked, taken_at) VALUES (?,?,?,?,?,?,?,?,?)", rows)
     db.execute("DELETE FROM m_stock_snap WHERE snap_date < ?",
                ((msk - timedelta(days=SNAP_KEEP_DAYS)).strftime("%Y-%m-%d"),))
     store.kv_set("stock_snap_ts", now.isoformat())
+    if failed:
+        _log.info("stock snapshot: %d companies ok, skipped %s", len(ok), failed)
 
 
 async def alert_missing():
