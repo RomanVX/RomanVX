@@ -201,6 +201,101 @@ _detail_force: bool = False  # «Перекачать»: скачать все �
 # загрузкой всех строк из БД (OOM tl-dashboard, 12.2026).
 _detail_checked: dict = {}
 _DETAIL_RECHECK = 6 * 3600   # пустой/неудачный месяц спрашиваем не чаще раза в 6 ч
+# Отметки хранятся и в БД: иначе после каждого рестарта/деплоя пустой месяц
+# спрашивался заново, а перед перекачкой выгружался и потом заново собирался
+# из БД весь детальный отчёт — лишний пик памяти на старте.
+_CHECKED_KEY = "wb_detail_checked"
+_detail_checked_loaded = False
+
+
+def _load_detail_checked() -> None:
+    global _detail_checked_loaded
+    if _detail_checked_loaded:
+        return
+    _detail_checked_loaded = True
+    try:
+        import snapshot as _snapmod
+        saved = _snapmod.load(_CHECKED_KEY, None) or {}
+        for mk, ts in saved.items():
+            if float(ts) > _detail_checked.get(mk, 0):
+                _detail_checked[mk] = float(ts)
+    except Exception as e:
+        _log.warning("detail checked-marks load failed: %s", e)
+
+
+def _save_detail_checked() -> None:
+    try:
+        import snapshot as _snapmod
+        _snapmod.save(_CHECKED_KEY, _detail_checked)
+    except Exception as e:
+        _log.warning("detail checked-marks save failed: %s", e)
+
+
+# Строка детального отчёта в памяти. Словарь на 20 ключей занимает ~1 КБ, а у
+# крупного кабинета таких строк сотни тысяч; объект со __slots__ хранит те же
+# значения в ~3 раза компактнее. Интерфейс чтения как у dict (get, [], in,
+# keys/items), поэтому расчёты P&L/юнитки работают с ним без изменений.
+_ROW_FIELDS = ("rrDate", "saleDate", "docTypeName", "operName", "retailAmount",
+               "retailPreSpp", "forPay", "deliveryService", "paidStorage",
+               "paidAcceptance", "penalty", "deduction", "bonusType", "cashbackAmount",
+               "acquiringFee", "commissionPct", "vendorCode", "nmId", "quantity", "isFbs")
+_ROW_FIELD_SET = frozenset(_ROW_FIELDS)
+
+
+class _DetailRow:
+    __slots__ = _ROW_FIELDS
+
+    def get(self, key, default=None):
+        if key not in _ROW_FIELD_SET:
+            return default
+        return getattr(self, key, default)
+
+    def __getitem__(self, key):
+        try:
+            return getattr(self, key) if key in _ROW_FIELD_SET else self._miss(key)
+        except AttributeError:
+            raise KeyError(key) from None
+
+    @staticmethod
+    def _miss(key):
+        raise KeyError(key)
+
+    def __contains__(self, key):
+        return key in _ROW_FIELD_SET and hasattr(self, key)
+
+    def keys(self):
+        return [k for k in _ROW_FIELDS if hasattr(self, k)]
+
+    def __iter__(self):
+        return iter(self.keys())
+
+    def __len__(self):
+        return len(self.keys())
+
+    def items(self):
+        return [(k, getattr(self, k)) for k in self.keys()]
+
+    def to_dict(self) -> dict:
+        return dict(self.items())
+
+
+def _compact_rows(rows: list) -> list:
+    """dict-строки → _DetailRow. Строка с ключами вне формата (старые/чужие
+    снапшоты) остаётся dict, чтобы ничего не потерять. Строки-значения
+    (даты, типы операций, артикулы) после json.loads — отдельная копия в
+    каждой строке; intern оставляет одну на всех."""
+    import sys as _sys
+    _i = _sys.intern
+    out = []
+    for r in rows:
+        if isinstance(r, dict) and r.keys() <= _ROW_FIELD_SET:
+            o = _DetailRow()
+            for k, v in r.items():
+                setattr(o, k, _i(v) if type(v) is str else v)
+            out.append(o)
+        else:
+            out.append(r)
+    return out
 
 
 def _month_key(mk: str) -> str:
@@ -235,8 +330,9 @@ def _assemble_months(months: list[str], parts: dict | None = None) -> tuple[list
             continue
         snap = _snapmod.load(_month_key(mk), None)
         if snap and snap.get("rows"):
-            rows.extend(snap["rows"])
+            rows.extend(_compact_rows(snap["rows"]))
             have[mk] = float(snap.get("ts") or 0)
+            del snap
     return rows, have
 
 
@@ -270,6 +366,7 @@ def _months_to_fetch(months: list[str], have: dict, force: bool = False) -> list
     """Какие месяцы окна качать у WB: отсутствующие в БД и открытые старше TTL.
     Месяц, который недавно уже спрашивали (в т.ч. с пустым ответом), не
     качаем повторно до _DETAIL_RECHECK."""
+    _load_detail_checked()
     now = _time.time()
     need = []
     for mk in months:
@@ -513,6 +610,7 @@ async def _fetch_detail_bg(date_from: str, date_to: str) -> None:
                     _log.warning("statistics-api detail %s failed: %s", mk, e)
                     # ошибка (лимит/таймаут) — повторить через 30 мин, а не через 6 ч
                     _detail_checked[mk] = _time.time() - _DETAIL_RECHECK + 1800
+                await asyncio.to_thread(_save_detail_checked)
                 gc.collect()
                 _heavy.trim()
                 from config import USE_MOCK as _mock
