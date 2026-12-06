@@ -71,6 +71,7 @@
         <a href="#" onclick="goNav('salesan','navAnalytics');return false">Заказы</a>
         <a href="#" id="navFinance" onclick="goNav('finance','navAnalytics');return false">Финансы</a>
         <a href="#" onclick="goNav('unit','navAnalytics');return false">Юнитка</a>
+        <a href="#" onclick="goNav('repricer','navAnalytics');return false">Репрайсер WB + Ozon</a>
       </div>
     </div>
     <div class="mp-menu-item" id="navWarehouse">
@@ -605,6 +606,18 @@
   </div><!-- /pane-toolsoz -->
 
   <!-- ── Юнит-экономика WB ── -->
+  <div id="pane-repricer" style="display:none">
+    <div class="d-flex gap-2 mb-2 flex-wrap align-items-center">
+      <h5 class="mb-0 me-2">Репрайсер WB + Ozon</h5>
+      <span id="rpInfo" class="text-secondary small"></span>
+      <input id="rpQ" type="search" class="form-control form-control-sm ms-auto" style="max-width:240px" placeholder="Артикул или название" oninput="rpRender()">
+      <div class="form-check form-switch small mb-0" title="Учитывать рекламу на штуку (фактический ДРР)"><input class="form-check-input" type="checkbox" id="rpAdv" checked onchange="rpRender()"><label class="form-check-label" for="rpAdv">с рекламой</label></div>
+      <button class="btn btn-sm btn-outline-secondary" onclick="loadRepricer(true)"><i class="bi bi-arrow-clockwise"></i> Обновить</button>
+    </div>
+    <div class="alert alert-warning small py-2 mb-2">Стратегия Ozon «Цена на сайте» сама меняет цены на Ozon и WB. Для товаров, которые меняете здесь, выключите её переключатель в кабинете Ozon, иначе она вернёт свою цену.</div>
+    <div id="rpWrap"><div class="text-center text-secondary py-4"><span class="spinner-border"></span></div></div>
+  </div>
+
   <div id="pane-promo" style="display:none">
     <div class="d-flex gap-2 mb-3 flex-wrap align-items-center">
       <h5 class="mb-0 me-2">Календарь акций</h5>
@@ -684,6 +697,7 @@
 
 <script src="vendor/bootstrap.bundle.min.js"></script>
 <script src="vendor/chart.umd.min.js"></script>
-<script src="app.js?v=298"></script>
+<script src="app.js?v=299"></script>
+<script src="static/repricer.js?v=1"></script>
 </body>
 </html>

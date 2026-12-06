@@ -1726,6 +1726,8 @@ async def _build_margin(mp: str = "WB"):
                     if mp == "WB" and tariff and tariff.get("fbs_pct") is not None
                     else None),
         })
+    if mp == "OZON":
+        _oz_live_fix(items, await _oz_live_prices())
     items.sort(key=lambda x: -x["qty"])
     result = {"items": items, "mp": mp,
               "window_recent": _mk_label(W_RECENT), "window_smooth": _mk_label(W_SMOOTH),
@@ -1735,6 +1737,45 @@ async def _build_margin(mp: str = "WB"):
     except Exception:
         pass
     return result
+
+
+async def _oz_live_prices() -> dict:
+    try:
+        import ozon_client
+        return {k.upper(): v for k, v in (await ozon_client.get_prices()).items()}
+    except Exception as e:
+        _log.warning("ozon live prices: %s", str(e)[:120])
+        return {}
+
+
+def _oz_live_fix(items: list, live: dict) -> None:
+    """Ozon: с конца ноября 2026 начисления показывают удержание Ozon как
+    урезанную «продажу» + «баллы за скидки» и копеечную комиссию, поэтому
+    средняя цена и % комиссии из юнитки занижены примерно вдвое. Для расчёта
+    прибыли берём живую цену продавца и тариф комиссии из API цен; затраты в
+    рублях на штуку (логистика, хранение, реклама) остаются фактическими."""
+    for it in items:
+        lp = live.get(str(it.get("sku") or "").upper())
+        if not lp or not lp.get("price"):
+            continue
+        price = lp["price"]
+        adv_rub = it.get("advert") or 0
+        it["price_live"] = price
+        it["price0"] = price                       # ДРР = реклама на штуку / цена
+        it["advert"] = adv_rub
+        comm = max([c for c in (lp.get("comm_fbo"), lp.get("comm_fbs")) if c is not None] or [0])
+        if comm:
+            it["comm_pct"], it["comm_exact"] = float(comm), True
+            it["subject"] = ""
+        mp_ = lp.get("marketing_price")
+        if mp_:
+            it["buyer_live"] = mp_
+            it["spp_live"] = round((1 - mp_ / price) * 100, 1) if price else None
+            it["buyer_at"] = "цена на сайте Ozon (API цен)"
+        it["oz"] = {"min_price": lp.get("min_price"), "old_price": lp.get("old_price"),
+                    "marketing_price": mp_,
+                    # цена продавца с учётом акций/стратегии Ozon — по ней реально продаётся
+                    "seller_eff": lp.get("marketing_seller_price")}
 
 
 _cat_cache: dict = {"ts": 0.0, "items": []}

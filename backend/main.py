@@ -500,6 +500,8 @@ from routers import growth as _growth_r
 app.include_router(_growth_r.router)
 from routers import pricelock as _pricelock_r
 app.include_router(_pricelock_r.router)
+from routers import repricer as _repricer_r
+app.include_router(_repricer_r.router)
 from routers import market as _market_r
 app.include_router(_market_r.router)
 from routers import promo_sku as _promo_sku

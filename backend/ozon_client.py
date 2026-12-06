@@ -576,8 +576,14 @@ async def get_prices() -> dict[str, dict]:
                 "price": _n(p.get("price")),
                 "old_price": _n(p.get("old_price")),
                 "marketing_price": _n(p.get("marketing_price")),
+                "marketing_seller_price": _n(p.get("marketing_seller_price")),
                 "min_price": _n(p.get("min_price")),
                 "auto_action": bool(p.get("auto_action_enabled")),
+                # тариф комиссии Ozon (% от цены продавца) — для репрайсера:
+                # с конца ноября 2026 начисления показывают удержание как
+                # урезанную «продажу» + «баллы», и % из юнитки занижен
+                "comm_fbo": (it.get("commissions") or {}).get("sales_percent_fbo"),
+                "comm_fbs": (it.get("commissions") or {}).get("sales_percent_fbs"),
                 "actions": [{"title": a.get("title"),
                              "to": (a.get("date_to") or "")[:10]}
                             for a in (ma.get("actions") or [])[:6]],
