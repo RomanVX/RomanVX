@@ -1,5 +1,5 @@
-// Расчёты с агентами (принципалами). Бэкенд: backend/routers/agents.py
-// Вид повторяет реестр бухгалтерии в Excel: лист на агента, недели строками,
+// Расчёты с принципалами (в коде — agents). Бэкенд: backend/routers/agents.py
+// Вид повторяет реестр бухгалтерии в Excel: лист на принципала, недели строками,
 // итоги сверху, ввод прямо в ячейках.
 'use strict';
 
@@ -87,15 +87,15 @@ async function vHome() {
   renderTabs('home');
   const A = st.agents;
   const wb = st.wb || {};
-  let h = `<div class="head"><h1>Свод по агентам</h1>
+  let h = `<div class="head"><h1>Свод по принципалам</h1>
     <span class="muted">отчёт WB загружен по ${wb.last_period ? dt(wb.last_period.to) : '—'}</span></div>`;
   if (wb.loading) h += `<div class="note info">Загружается отчёт WB… ${esc(wb.progress || '')}</div>`;
   if (wb.last_error) h += `<div class="note">Загрузка WB с ошибкой: ${esc(wb.last_error)}</div>`;
   if (st.unassigned.length) {
-    h += `<div class="note">Продажи брендов без агента: ${st.unassigned.map(u =>
+    h += `<div class="note">Продажи брендов без принципала: ${st.unassigned.map(u =>
       `<b>${esc(u.brand || '(без бренда)')}</b> ${fmt(u.goods)}`).join(', ')}. <a href="#/brands">Распределить</a></div>`;
   }
-  h += `<table class="x"><thead><tr><th>Агент</th><th class="num">Сумма к выплате</th>
+  h += `<table class="x"><thead><tr><th>Принципал</th><th class="num">Сумма к выплате</th>
       <th class="num">Переведено средств</th><th class="num">Долг (нарастающим итогом)</th>
       <th>Утверждено по</th><th class="num">Не утверждено недель</th></tr></thead><tbody>`;
   for (const a of A) {
@@ -138,7 +138,7 @@ async function importRegistry(inp) {
   inp.value = '';
 }
 
-// ── Лист агента: те же колонки, что в реестре ───────────────────────────────
+// ── Лист принципала: те же колонки, что в реестре ───────────────────────────────
 // Выплата относится к неделе, в которую попала её дата; если позже последней
 // недели — к последней.
 function paidByWeek(weeks, pays) {
@@ -235,7 +235,7 @@ async function vAgent(id) {
     <div class="bar">
       <select id="repMonth" style="width:auto">${[...new Set(W.map(w => w.pfrom.slice(0, 7)))].reverse()
         .map(m => `<option value="${m}">${m.slice(5)}.${m.slice(0, 4)}</option>`).join('')}</select>
-      <button class="btn" onclick="location.href='/api/agents/export/report.xlsx?agent_id=${a.id}&month='+$('repMonth').value">Отчёт агенту за месяц (Excel)</button>
+      <button class="btn" onclick="location.href='/api/agents/export/report.xlsx?agent_id=${a.id}&month='+$('repMonth').value">Отчёт агента принципалу за месяц (Excel)</button>
       <span class="sp"></span>
       <a class="btn" href="/api/agents/export/registry.xlsx">Скачать реестр (Excel)</a>
     </div>
@@ -246,7 +246,7 @@ async function vAgent(id) {
   const fact = {}; (a.ads_fact || []).forEach(x => fact[x.month] = x.spend);
   const ms = [...new Set([...Object.keys(held), ...Object.keys(fact)])].sort();
   if (ms.length) {
-    h += `<details class="more"><summary>Реклама: удержано у агента и фактический расход WB по его артикулам</summary>
+    h += `<details class="more"><summary>Реклама: удержано у принципала и фактический расход WB по его артикулам</summary>
       <table class="x" style="width:auto;margin-top:8px"><thead><tr><th>Месяц</th><th class="num">Удержано</th>
       <th class="num">Факт расход</th><th class="num">Разница</th></tr></thead><tbody>${ms.map(m => `<tr>
       <td>${m.slice(5)}.${m.slice(0, 4)}</td><td class="num">${cell(held[m])}</td><td class="num">${cell(fact[m])}</td>
@@ -370,11 +370,11 @@ async function vBrands() {
   }
   h += `</tbody></table>`;
   if (canEdit()) {
-    h += `<h2>Новый агент</h2><div class="form" style="max-width:820px">
+    h += `<h2>Новый принципал</h2><div class="form" style="max-width:820px">
       <div><label>Название</label><input id="aName"></div>
       <div><label>Юр. лицо / ИП</label><input id="aLegal"></div>
       <div><label>Вознаграждение, %</label><input class="num" id="aRate" value="7"></div>
-      <div><button class="btn pri" onclick="saveAgent(0)">Добавить агента</button></div></div>`;
+      <div><button class="btn pri" onclick="saveAgent(0)">Добавить принципала</button></div></div>`;
   }
   $('main').innerHTML = h;
 }
@@ -390,7 +390,7 @@ async function vControl() {
     <div class="scroll"><table class="x"><thead><tr><th class="per">Период</th><th class="num">К перечислению за товар</th>
       <th class="num">Логистика, штрафы, приёмка, баллы, хранение</th><th class="num">Прочие удержания WB</th>
       <th class="num">Должно прийти</th><th class="num">WB перечислил</th><th class="num">Разница</th>
-      <th class="num">из товара: агенты</th><th class="num">свои бренды</th><th class="num">не распределено</th></tr></thead><tbody>`;
+      <th class="num">из товара: принципалы</th><th class="num">свои бренды</th><th class="num">не распределено</th></tr></thead><tbody>`;
   for (const w of r.weeks) {
     h += `<tr><td class="per">${per(w.pfrom, w.pto)}</td><td class="num">${cell(w.goods)}</td><td class="num">${cell(w.other)}</td>
       <td class="num">${cell(w.deduction)}</td><td class="num">${cell(w.calc)}</td>
@@ -408,7 +408,7 @@ async function vControl() {
 async function vLog() {
   const r = await api('/log');
   const names = { approve: 'Утверждение недели', reopen: 'Снятие утверждения', week: 'Правка недели',
-    payment: 'Выплата', 'payment-delete': 'Удаление выплаты', brand: 'Бренд', agent: 'Агент',
+    payment: 'Выплата', 'payment-delete': 'Удаление выплаты', brand: 'Бренд', agent: 'Принципал',
     'import-registry': 'Загрузка реестра' };
   let h = `<div class="head"><h1>Журнал</h1><span class="muted">кто и когда менял расчёты</span></div>
     <table class="x"><thead><tr><th style="width:150px">Когда (UTC)</th><th style="width:120px">Кто</th><th style="width:180px">Действие</th><th>Подробности</th></tr></thead><tbody>`;

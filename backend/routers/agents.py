@@ -17,7 +17,7 @@
 его с кабинета не удерживает (сверено с фактическими поступлениями).
 
 Утверждённая неделя хранит снимок цифр и больше не пересчитывается.
-Долг агенту = Σ к выплате по утверждённым неделям − Σ выплат.
+Долг принципалу = Σ к выплате по утверждённым неделям − Σ выплат.
 
 Таблицы ag_* в схеме кабинета. Отчёт WB качается понедельно в фоне
 (finance-api, лимит 1 запрос/мин — общий с P&L через wb_finance_client),
@@ -513,7 +513,7 @@ async def agent(agent_id: int):
     data = await asyncio.to_thread(_build)
     a = next((x for x in data["agents"] if x["id"] == agent_id), None)
     if not a:
-        raise HTTPException(404, "Агент не найден")
+        raise HTTPException(404, "Принципал не найден")
     a["ads_fact"] = await asyncio.to_thread(_ads_fact, a["brands"])
     return a
 
@@ -610,7 +610,7 @@ async def save_agent(payload: dict, request: Request):
     _need_editor(request)
     name = str(payload.get("name") or "").strip()
     if not name:
-        raise HTTPException(400, "Нужно название агента")
+        raise HTTPException(400, "Нужно название принципала")
     try:
         rate = round(float(payload.get("rate", 7)) / 100.0, 6)
     except (TypeError, ValueError):
@@ -710,7 +710,7 @@ async def approve_week(payload: dict, request: Request):
         data = _build()
         a = next((x for x in data["agents"] if x["id"] == aid), None)
         if not a:
-            raise HTTPException(404, "Агент не найден")
+            raise HTTPException(404, "Принципал не найден")
         w = next((x for x in a["weeks"] if x["pfrom"] == pfrom and x["pto"] == pto), None)
         if not w:
             raise HTTPException(404, "Неделя не найдена")
@@ -764,7 +764,7 @@ async def add_payment(payload: dict, request: Request):
     def _do():
         _init()
         if not db.fetchone("SELECT 1 FROM ag_agents WHERE id = ?", (aid,)):
-            raise HTTPException(404, "Агент не найден")
+            raise HTTPException(404, "Принципал не найден")
         return _insert_id("INSERT INTO ag_payments (agent_id, pay_date, amount, doc, note, source, created_by, "
                           "created_at) VALUES (?,?,?,?,?,'manual',?,?)",
                           (aid, d, amount, str(payload.get("doc") or "")[:100], str(payload.get("note") or "")[:300],
@@ -903,7 +903,7 @@ async def import_registry(request: Request, file: UploadFile = File(...)):
                 if not a:
                     if weeks:
                         report.append({"sheet": sheet, "agent": None, "weeks": 0, "payments": 0,
-                                       "note": "агент не найден — создайте его и загрузите снова"})
+                                       "note": "принципал не найден — создайте его и загрузите снова"})
                     continue
                 db.execute("DELETE FROM ag_weeks WHERE agent_id = ? AND source = 'registry'", (a["id"],))
                 db.execute("DELETE FROM ag_payments WHERE agent_id = ? AND source = 'registry'", (a["id"],))
@@ -1015,15 +1015,15 @@ async def export_registry():
         wb = Workbook()
         ws0 = wb.active
         ws0.title = "Сводка"
-        ws0["A1"] = "Расчёты с агентами"
+        ws0["A1"] = "Расчёты с принципалами"
         ws0["A1"].font = st["title"]
         ws0["A2"] = f"Сформировано {datetime.now().strftime('%d.%m.%Y %H:%M')}. Долг = к выплате по утверждённым неделям − выплачено."
         ws0["A2"].font = st["grey"]
         sm = [[a["name"], a["legal"], ", ".join(b or "(без бренда)" for b in a["brands"]), round(a["rate"] * 100, 4),
                _ru_date(a["last_approved"]), a["accrued"], a["paid"], a["debt"], a["pending_n"], a["pending_sum"]]
               for a in data["agents"]]
-        _write_table(ws0, 4, ["Агент", "Юр. лицо", "Бренды", "Ставка, %", "Утверждено по", "Начислено к выплате",
-                              "Выплачено", "Долг агенту", "Неутв. недель", "Неутв. к выплате"],
+        _write_table(ws0, 4, ["Принципал", "Юр. лицо", "Бренды", "Ставка, %", "Утверждено по", "Начислено к выплате",
+                              "Выплачено", "Долг принципалу", "Неутв. недель", "Неутв. к выплате"],
                      sm, {5, 6, 7, 9}, [26, 22, 30, 9, 13, 18, 16, 16, 10, 16], st,
                      total={"label": "Итого"})
         ws0.freeze_panes = "A5"
@@ -1067,12 +1067,12 @@ async def export_registry():
                 prow.append([_ru_date(p["pay_date"]), names[a["id"]], p["amount"], p["doc"], p["note"],
                              "реестр" if p["source"] == "registry" else (p["created_by"] or "")])
         prow.sort(key=lambda r: (r[0][6:] + r[0][3:5] + r[0][:2], r[1]))
-        _write_table(wp, 1, ["Дата", "Агент", "Сумма", "Платёжка", "Примечание", "Внёс"], prow, {2},
+        _write_table(wp, 1, ["Дата", "Принципал", "Сумма", "Платёжка", "Примечание", "Внёс"], prow, {2},
                      [12, 26, 16, 14, 40, 14], st, total={"label": "Итого"})
         wp.freeze_panes = "A2"
         return wb
     wb = await asyncio.to_thread(_make)
-    return _xlsx_response(wb, f"Реестр агентов {date.today().strftime('%d.%m.%Y')}.xlsx")
+    return _xlsx_response(wb, f"Реестр по принципалам {date.today().strftime('%d.%m.%Y')}.xlsx")
 
 
 def _ru_date(s) -> str:
@@ -1081,7 +1081,7 @@ def _ru_date(s) -> str:
 
 @router.get("/export/topay.xlsx")
 async def export_topay():
-    """Реестр к оплате: долг по утверждённым неделям, по каждому агенту."""
+    """Реестр к оплате: долг по утверждённым неделям, по каждому принципалу."""
     data = await asyncio.to_thread(_build)
 
     def _make():
@@ -1090,19 +1090,19 @@ async def export_topay():
         wb = Workbook()
         ws = wb.active
         ws.title = "К оплате"
-        ws["A1"] = f"Реестр к оплате агентам на {date.today().strftime('%d.%m.%Y')}"
+        ws["A1"] = f"Реестр к оплате принципалам на {date.today().strftime('%d.%m.%Y')}"
         ws["A1"].font = st["title"]
         ws["A2"] = "Только утверждённые недели. Неутверждённые — справочно, к оплате не включены."
         ws["A2"].font = st["grey"]
         rows = [[a["name"], a["legal"], _ru_date(a["last_approved"]), a["accrued"], a["paid"], a["debt"],
                  a["pending_sum"]] for a in data["agents"] if abs(a["debt"]) > 0.005 or a["pending_n"]]
-        _write_table(ws, 4, ["Агент", "Юр. лицо", "Утверждено по", "Начислено", "Выплачено", "К оплате сейчас",
+        _write_table(ws, 4, ["Принципал", "Юр. лицо", "Утверждено по", "Начислено", "Выплачено", "К оплате сейчас",
                              "Справочно: неутверждённые недели"], rows, {3, 4, 5, 6},
                      [28, 26, 14, 18, 18, 18, 22], st, total={"label": "Итого"})
         ws.freeze_panes = "A5"
         return wb
     wb = await asyncio.to_thread(_make)
-    return _xlsx_response(wb, f"К оплате агентам {date.today().strftime('%d.%m.%Y')}.xlsx")
+    return _xlsx_response(wb, f"К оплате принципалам {date.today().strftime('%d.%m.%Y')}.xlsx")
 
 
 @router.get("/export/report.xlsx")
@@ -1113,7 +1113,7 @@ async def export_report(agent_id: int, month: str):
     data = await asyncio.to_thread(_build)
     a = next((x for x in data["agents"] if x["id"] == agent_id), None)
     if not a:
-        raise HTTPException(404, "Агент не найден")
+        raise HTTPException(404, "Принципал не найден")
     weeks = [w for w in a["weeks"] if w["pto"][:7] == month or w["pfrom"][:7] == month]
     weeks = [w for w in weeks if w["pfrom"][:7] == month]
 
@@ -1151,7 +1151,7 @@ async def export_report(agent_id: int, month: str):
         ws.cell(row=end + 2, column=1, value="Выплачено в этом месяце")
         c = ws.cell(row=end + 2, column=8, value=paid)
         c.number_format = st["money"]
-        ws.cell(row=end + 3, column=1, value="Долг агенту на сегодня (все утверждённые недели − все выплаты)")
+        ws.cell(row=end + 3, column=1, value="Долг принципалу на сегодня (все утверждённые недели − все выплаты)")
         c = ws.cell(row=end + 3, column=8, value=a["debt"])
         c.number_format, c.font = st["money"], st["bold"]
         ws.cell(row=end + 5, column=1, value="Агент ____________________        Принципал ____________________")
@@ -1164,4 +1164,4 @@ async def export_report(agent_id: int, month: str):
         ws2.freeze_panes = "A2"
         return wb
     wb = await asyncio.to_thread(_make)
-    return _xlsx_response(wb, f"Отчёт агента {a['name']} {month}.xlsx")
+    return _xlsx_response(wb, f"Отчёт агента принципалу {a['name']} {month}.xlsx")
