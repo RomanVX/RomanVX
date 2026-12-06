@@ -1771,7 +1771,7 @@ def _oz_live_fix(items: list, live: dict) -> None:
         if mp_:
             it["buyer_live"] = mp_
             it["spp_live"] = round((1 - mp_ / price) * 100, 1) if price else None
-            it["buyer_at"] = "цена на сайте Ozon (API цен)"
+            it["buyer_at"] = "цена на сайте Ozon: индекс цен × мин. цена сравнения"
         it["oz"] = {"min_price": lp.get("min_price"), "old_price": lp.get("old_price"),
                     "marketing_price": mp_,
                     # цена продавца с учётом акций/стратегии Ozon — по ней реально продаётся

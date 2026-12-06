@@ -545,6 +545,22 @@ async def get_query_details(date_from: str, date_to: str,
     return out
 
 
+def _site_price(idx) -> int | None:
+    """Цена для покупателя на Ozon. В v5 /product/info/prices её нет, но есть
+    индексы цен: индекс = наша цена на сайте / минимальная цена сравнения,
+    значит цена на сайте = индекс × минимальная цена (сверено с кабинетом:
+    ST-12 0,98 × 459 = 450 ≈ 451 ₽ «Цена на сайте»)."""
+    for k in ("self_marketplaces_index_data", "external_index_data", "ozon_index_data", "competitor_index_data"):
+        d = (idx or {}).get(k) or {}
+        try:
+            v, m = float(d.get("price_index_value") or 0), float(d.get("min_price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if v > 0 and m > 0:
+            return round(v * m)
+    return None
+
+
 async def get_prices() -> dict[str, dict]:
     """Текущие цены Ozon: {offer_id: {price, old_price, marketing_price}}.
     marketing_price — цена с учётом акций (ближе всего к «цене для покупателя»)."""
@@ -575,7 +591,7 @@ async def get_prices() -> dict[str, dict]:
             out[str(it.get("offer_id") or "").strip()] = {
                 "price": _n(p.get("price")),
                 "old_price": _n(p.get("old_price")),
-                "marketing_price": _n(p.get("marketing_price")),
+                "marketing_price": _n(p.get("marketing_price")) or _site_price(it.get("price_indexes")),
                 "marketing_seller_price": _n(p.get("marketing_seller_price")),
                 "min_price": _n(p.get("min_price")),
                 "auto_action": bool(p.get("auto_action_enabled")),
