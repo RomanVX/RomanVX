@@ -72,7 +72,13 @@ function rpRender() {
     <th class="text-end" title="Сколько видит покупатель на WB после СПП, по последнему замеру">На сайте ≈</th>
     <th class="text-end">Прибыль/шт</th>
   </tr></thead><tbody>`;
-  rows.forEach(r => {
+  // группы как во всём дашборде: Фисты, Aloe, Спреи…
+  const gmap = {};
+  rows.forEach(r => { const g = articleGroup({ supplierArticle: r.sku, brand: r.brand }); (gmap[g] = gmap[g] || []).push(r); });
+  const groups = GROUP_ORDER.filter(g => gmap[g]).concat(Object.keys(gmap).filter(g => !GROUP_ORDER.includes(g)));
+  groups.forEach(g => {
+  h += `<tr class="table-secondary"><td colspan="10" style="padding:6px 12px;position:sticky;left:0"><strong>${esc(g)}</strong> <span class="text-secondary small">(${gmap[g].length} арт.)</span></td></tr>`;
+  gmap[g].forEach(r => {
     const c = _rpCur(r), e = _rpEdit[r.sku] || {};
     const s = esc(r.sku);
     const ozChanged = r.oz && ((e.oz != null && e.oz !== r.oz.price) || (e.ozMin != null && e.ozMin !== r.oz.min_price));
@@ -99,6 +105,7 @@ function rpRender() {
     } else h += `<td colspan="3" class="text-center text-secondary small" style="border-left:2px solid #c026d3">нет продаж на WB</td>`;
     h += `<td>${ozChanged || wbChanged ? `<button class="btn btn-sm btn-success" onclick="rpApply('${s}', this)">Применить${ozChanged && wbChanged ? ' обе' : ozChanged ? ' Ozon' : ' WB'}</button>
         <button class="btn btn-sm btn-link text-secondary" onclick="rpReset('${s}')">↺</button>` : ''}</td></tr>`;
+  });
   });
   h += '</tbody></table></div><div class="text-secondary small mt-2">Прибыль/шт — после комиссии, эквайринга, логистики, хранения, штрафов, рекламы (если включено) и себестоимости; «б/у» — цена безубыточности. Налог берётся из калькулятора маржи. Цена «на сайте» — оценка по текущей скидке площадки: точную считает сама площадка.</div>';
   wrap.innerHTML = h;

@@ -57,7 +57,8 @@ async def get_repricer(request: Request, refresh: bool = False):
     rows = []
     for sku in sorted(set(wb_items) | set(oz_items)):
         w, o = wb_items.get(sku), oz_items.get(sku)
-        row = {"sku": sku, "name": (w or o or {}).get("name", ""), "locked": sku in locked}
+        row = {"sku": sku, "name": (w or o or {}).get("name", ""), "locked": sku in locked,
+               "brand": (w or {}).get("group") or (o or {}).get("group") or ""}
         if o:
             oz = o.get("oz") or {}
             row["oz"] = {**{k: o.get(k) for k in PARAMS},
