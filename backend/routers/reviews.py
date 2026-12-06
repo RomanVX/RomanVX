@@ -323,6 +323,7 @@ async def auto_reply_pass(limit: int = 60) -> dict:
         if len(errors) < 3:
             errors.append(f"{rid}: {str(msg)[:140]}")
     skipped = deferred = 0
+    oz_empty: list = []        # Ozon без текста — отметить «обработан»
     # 1) готовые черновики на позитив — просто публикуем
     for d in rc.get_pending_autoable(AUTO_MIN_RATING, limit):
         ok, msg = await rc.post_answer(d["id"], d["draft"])
@@ -335,6 +336,8 @@ async def auto_reply_pass(limit: int = 60) -> dict:
         elif _is_empty_ban(msg):
             rc.set_draft_status(d["id"], "skip")
             skipped += 1
+            if d["id"].startswith("ozon_"):
+                oz_empty.append(d["id"])
         elif _is_delayed(msg):
             deferred += 1          # отзыв на модерации — попробуем позже
         else:
@@ -359,6 +362,7 @@ async def auto_reply_pass(limit: int = 60) -> dict:
         if review["platform"] == "Ozon" and not (review.get("text") or "").strip():
             rc.save_draft(review["id"], "", status="skip")
             skipped += 1
+            oz_empty.append(review["id"])
             continue
         try:
             draft = await review_ai.generate_reply(
@@ -390,6 +394,8 @@ async def auto_reply_pass(limit: int = 60) -> dict:
         elif _is_empty_ban(msg):
             rc.save_draft(review["id"], draft, status="skip")
             skipped += 1
+            if review["id"].startswith("ozon_"):
+                oz_empty.append(review["id"])
         elif _is_delayed(msg):
             rc.save_draft(review["id"], draft, status="pending")
             deferred += 1
@@ -399,6 +405,11 @@ async def auto_reply_pass(limit: int = 60) -> dict:
             failed += 1
             _note(review["id"], msg)
             _log.warning("auto publish %s: %s", review["id"], msg)
+    if oz_empty:
+        try:
+            await rc.ozon_mark_processed(oz_empty)
+        except Exception as e:
+            _log.warning("ozon mark processed: %s", str(e)[:200])
     if published or failed or gone:
         _log.info("auto-reviews: published=%d generated=%d gone=%d failed=%d",
                   published, generated, gone, failed)

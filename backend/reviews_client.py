@@ -255,7 +255,9 @@ async def ozon_post_answer(review_id: str, text: str) -> tuple[bool, str]:
                "Content-Type": "application/json"}
     # review_id stored as "ozon_<id>" — strip prefix
     rid = review_id.removeprefix("ozon_")
-    body = {"review_id": rid, "text": text}
+    # mark_review_as_processed: иначе отзыв остаётся «необработанным», и
+    # счётчик «Ответить на отзывы» в кабинете Ozon растёт, хотя ответ есть
+    body = {"review_id": rid, "text": text, "mark_review_as_processed": True}
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             r = await client.post(
@@ -267,6 +269,32 @@ async def ozon_post_answer(review_id: str, text: str) -> tuple[bool, str]:
             return False, f"Ozon {r.status_code}: {r.text[:200]}"
     except Exception as e:
         return False, str(e)
+
+
+async def ozon_mark_processed(review_ids: list[str]) -> int:
+    """Отметить отзывы Ozon обработанными (без ответа). Нужно для отзывов
+    без текста: комментарий к ним Ozon не принимает, а в счётчике задач
+    кабинета они висят, пока статус не сменить. Возвращает, сколько отмечено."""
+    if not OZON_CLIENT_ID or not OZON_API_KEY or not review_ids:
+        return 0
+    headers = {"Client-Id": str(OZON_CLIENT_ID), "Api-Key": OZON_API_KEY,
+               "Content-Type": "application/json"}
+    ids = [i.removeprefix("ozon_") for i in review_ids]
+    done = 0
+    async with httpx.AsyncClient(timeout=30) as client:
+        for k in range(0, len(ids), 100):
+            chunk = ids[k:k + 100]
+            try:
+                r = await client.post(
+                    "https://api-seller.ozon.ru/v1/review/change-status",
+                    headers=headers, json={"review_ids": chunk, "status": "PROCESSED"})
+                if r.is_success:
+                    done += len(chunk)
+                else:
+                    _log.warning("Ozon change-status %s: %s", r.status_code, r.text[:200])
+            except Exception as e:
+                _log.warning("Ozon change-status: %s", str(e)[:200])
+    return done
 
 
 async def ym_post_answer(feedback_id: str, text: str) -> tuple[bool, str]:
