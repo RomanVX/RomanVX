@@ -228,6 +228,75 @@ async def make_drafts(platform: str = Query("all"), limit: int = Query(20)):
     return {"generated": made, "requested": len(todo[:limit])}
 
 
+# ─── вставка пачкой: отзывы Ozon, скопированные из кабинета ──────────────────
+# Render обрывает запросы ~30 с, а разбор + 20-50 черновиков идёт дольше,
+# поэтому задача фоновая: POST запускает, GET по id отдаёт прогресс/результат.
+_paste_jobs: dict = {}
+
+
+async def _paste_job(job_id: str, raw: str, platform: str) -> None:
+    job = _paste_jobs[job_id]
+    try:
+        items = await review_ai.parse_pasted_reviews(raw)
+    except Exception as e:
+        job.update(status="error", error=f"разбор: {str(e)[:200]}")
+        return
+    job["items"] = [dict(it, draft="", error="") for it in items]
+    job["total"] = sum(1 for it in items if it["text"])
+    job["status"] = "drafting"
+    sem = asyncio.Semaphore(4)
+
+    async def _one(it: dict):
+        if not it["text"]:
+            it["error"] = "без текста — ответ не нужен"
+            return
+        async with sem:
+            try:
+                it["draft"] = await review_ai.generate_reply(
+                    {"name": it["product"], "rating": it["rating"] or "?", "text": it["text"]},
+                    platform=platform)
+            except Exception as e:
+                it["error"] = str(e)[:200]
+            job["done"] += 1
+    await asyncio.gather(*[_one(it) for it in job["items"]])
+    job["status"] = "done"
+
+
+@router.post("/paste")
+async def paste_reviews(body: dict = Body(...)):
+    """Отзывы, вставленные текстом со страницы кабинета (Ozon без API):
+    разобрать и написать черновики в стиле команды. Ничего не публикует."""
+    import time
+    import uuid
+    raw = str(body.get("text") or "")
+    platform = str(body.get("platform") or "Ozon")
+    if platform not in ("Ozon", "WB", "YM"):
+        platform = "Ozon"
+    if not raw.strip():
+        return {"error": "Пустой текст"}
+    if len(raw) > review_ai.PASTE_MAX_CHARS:
+        return {"error": "Слишком длинный текст — вставляйте не больше одной страницы отзывов за раз"}
+    # старые задачи (старше часа) убираем, чтобы не копились в памяти
+    now = time.time()
+    for k in [k for k, v in _paste_jobs.items() if now - v["at"] > 3600]:
+        _paste_jobs.pop(k, None)
+    job_id = uuid.uuid4().hex[:12]
+    _paste_jobs[job_id] = {"status": "parsing", "items": [], "total": 0, "done": 0,
+                           "error": "", "at": now}
+    t = asyncio.create_task(_paste_job(job_id, raw, platform))
+    _bg_tasks.add(t)
+    t.add_done_callback(_bg_tasks.discard)
+    return {"job": job_id}
+
+
+@router.get("/paste/{job_id}")
+async def paste_status(job_id: str):
+    job = _paste_jobs.get(job_id)
+    if not job:
+        return {"error": "Задача не найдена (сервер перезапускался?) — вставьте ещё раз"}
+    return {k: job[k] for k in ("status", "items", "total", "done", "error")}
+
+
 @router.post("/approve")
 async def approve_draft(
     id: str = Query(...),

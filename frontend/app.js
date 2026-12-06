@@ -6633,6 +6633,71 @@ async function delReplyRule(id) {
   _renderReplyRules((await r.json()).rules);
 }
 
+// ── Отзывы Ozon вставкой пачкой (без подписки на API отзывов) ───────────────
+let _pasteItems = [];
+async function pasteReviews() {
+  const ta = document.getElementById('pasteText');
+  const st = document.getElementById('pasteStatus');
+  const btn = document.getElementById('pasteBtn');
+  const text = (ta?.value || '').trim();
+  if (!text) { st.textContent = 'Сначала вставьте текст страницы отзывов'; return; }
+  btn.disabled = true;
+  st.textContent = '⏳ Разбираю отзывы…';
+  document.getElementById('pasteResult').innerHTML = '';
+  try {
+    const r = await fetch('/api/reviews/paste', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, platform: 'Ozon' }) });
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    for (let i = 0; i < 150; i++) {          // до ~5 минут
+      await new Promise(res => setTimeout(res, 2000));
+      const j = await (await fetch('/api/reviews/paste/' + d.job)).json();
+      if (j.error && j.status !== 'drafting') throw new Error(j.error);
+      if (j.status === 'parsing') continue;
+      st.textContent = j.status === 'done' ? `Готово: ${j.total} ответов`
+        : `⏳ Пишу ответы: ${j.done} из ${j.total}`;
+      _renderPaste(j.items);
+      if (j.status === 'done') break;
+    }
+  } catch (e) {
+    st.textContent = 'Ошибка: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function _renderPaste(items) {
+  _pasteItems = items || [];
+  const el = document.getElementById('pasteResult');
+  if (!_pasteItems.length) { el.innerHTML = '<span class="text-secondary small">Отзывов в тексте не нашлось.</span>'; return; }
+  const withText = _pasteItems.filter(it => it.text);
+  const skipped = _pasteItems.length - withText.length;
+  el.innerHTML = withText.map(it => {
+    const i = _pasteItems.indexOf(it);
+    const stars = it.rating ? '★'.repeat(it.rating) : '';
+    const neg = it.rating && it.rating <= 3;
+    return `<div class="border rounded p-2 mb-2 ${neg ? 'border-warning' : 'border-secondary'}">
+      <div class="small"><b>${esc(it.product || '—')}</b> <span class="${neg ? 'text-warning' : 'text-secondary'}">${stars}</span>
+        <span class="text-secondary">${esc(it.author)} ${esc(it.date)}</span></div>
+      <div class="small text-secondary mb-1" style="white-space:pre-wrap">${esc(it.text)}</div>
+      ${it.draft ? `<div class="small p-2 rounded" style="background:rgba(255,255,255,.05);white-space:pre-wrap">${esc(it.draft)}</div>
+        <button class="btn btn-sm btn-outline-info py-0 mt-1" onclick="copyPaste(${i}, this)">📋 Копировать ответ</button>`
+        : it.error ? `<div class="small text-danger">${esc(it.error)}</div>` : '<div class="small text-secondary">⏳ пишу ответ…</div>'}
+    </div>`;
+  }).join('') + (skipped ? `<div class="small text-secondary">Без текста пропущено: ${skipped}</div>` : '');
+}
+
+async function copyPaste(i, btn) {
+  const t = (_pasteItems[i] || {}).draft || '';
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  btn.textContent = '✓ Скопировано';
+  btn.classList.replace('btn-outline-info', 'btn-success');
+}
+
 async function genBatch() {
   const btn = document.getElementById('genBatchBtn');
   const platform = document.getElementById('batchPlatform')?.value || 'all';

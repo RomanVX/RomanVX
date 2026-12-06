@@ -201,3 +201,82 @@ async def generate_reply(review: dict, platform="WB") -> str:
             f"модель вернула пустой ответ (stop_reason={resp.stop_reason}, "
             f"output_tokens={resp.usage.output_tokens})")
     return text
+
+
+# ─── ВСТАВКА ПАЧКОЙ (Ozon без подписки на API отзывов) ───────────────────────
+# Менеджер копирует страницу «Отзывы» из кабинета Ozon целиком (Ctrl+A, Ctrl+C)
+# и вставляет в дашборд. Формат текста кабинета не фиксирован, поэтому отзывы
+# из него достаёт модель — со строгой JSON-схемой ответа.
+
+PASTE_MAX_CHARS = 120_000
+
+_PASTE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reviews": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "product": {"type": "string"},
+                    "rating": {"type": "integer"},
+                    "text": {"type": "string"},
+                    "author": {"type": "string"},
+                    "date": {"type": "string"},
+                },
+                "required": ["product", "rating", "text", "author", "date"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["reviews"],
+    "additionalProperties": False,
+}
+
+
+async def parse_pasted_reviews(raw: str) -> list[dict]:
+    """Разобрать скопированный текст страницы отзывов на отдельные отзывы.
+    Текст отзыва — дословно; достоинства/недостатки/комментарий склеиваются.
+    Отзывы, на которые продавец уже ответил, не возвращаются."""
+    if not ANTHROPIC_API_KEY:
+        raise RuntimeError("ANTHROPIC_API_KEY не задан")
+    raw = (raw or "").strip()
+    if not raw:
+        return []
+    if len(raw) > PASTE_MAX_CHARS:
+        raise ValueError(f"слишком длинный текст ({len(raw)} символов) — "
+                         f"вставьте не больше одной страницы отзывов за раз")
+    system = (
+        "Тебе дают текст, скопированный со страницы отзывов в личном кабинете "
+        "продавца Ozon (вперемешку с элементами интерфейса: меню, кнопки, "
+        "фильтры). Найди в нём отзывы покупателей. Для каждого верни: product — "
+        "название товара или артикул, как указано; rating — оценка 1-5 (если "
+        "не видна — 0); text — текст отзыва дословно, без изменений (если есть "
+        "отдельные «Достоинства», «Недостатки», «Комментарий» — склей их через "
+        "перевод строки с этими подписями); author и date — если видны, иначе "
+        "пустая строка. Пропусти отзывы, на которые уже есть ответ продавца, и "
+        "не выдумывай отзывов, которых нет в тексте."
+    )
+    resp = await _get_client().messages.create(
+        model=MODEL_DRAFT,
+        max_tokens=16000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "low",
+                       "format": {"type": "json_schema", "schema": _PASTE_SCHEMA}},
+        system=system,
+        messages=[{"role": "user", "content": raw}],
+    )
+    if resp.stop_reason == "max_tokens":
+        raise RuntimeError("в тексте слишком много отзывов — вставьте меньше за раз")
+    text = next((b.text for b in resp.content if b.type == "text"), "")
+    if not text:
+        raise RuntimeError(f"модель вернула пустой ответ (stop_reason={resp.stop_reason})")
+    out = []
+    for r in json.loads(text).get("reviews") or []:
+        rating = int(r.get("rating") or 0)
+        out.append({"product": (r.get("product") or "").strip(),
+                    "rating": rating if 1 <= rating <= 5 else 0,
+                    "text": (r.get("text") or "").strip(),
+                    "author": (r.get("author") or "").strip(),
+                    "date": (r.get("date") or "").strip()})
+    return out
