@@ -731,7 +731,7 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
 
 @media (max-width: 899.98px) {
   .s-migration { padding-top: 80px; }
-  .mig-title { margin-top: 16px; }
+  .mig-title { margin-top: 16px; overflow-wrap: anywhere; }
   .mig-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 32px; }
   .mig-body { margin-top: 28px; padding-top: 24px; }
   .mig-panel { grid-template-columns: 1fr; gap: 0; }
@@ -931,8 +931,8 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
 
 @media (max-width: 899.98px) {
   .s-cta { padding-top: 80px; padding-bottom: 64px; }
-  .cta-grid { grid-template-columns: 1fr; gap: 0; padding-top: 32px; }
-  .cta-title { font-size: 48px; }
+  .cta-grid { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 32px; }
+  .cta-title { font-size: clamp(40px, 12vw, 48px); overflow-wrap: anywhere; }
   .cta-left .lead { margin-top: 20px; font-size: 15px; max-width: none; }
   .cta-form { margin-top: 32px; gap: 10px; }
   .cta-form input[type=text] { padding: 16px 0; font-size: 16px; }
@@ -940,6 +940,10 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
   .cta-consent { margin-top: 12px; font-size: 12px; gap: 10px; }
   .cta-form .btn-dark { margin-top: 8px; padding: 20px; font-size: 13px; }
   .cta-contacts { margin-top: 40px; font-size: 12px; }
+}
+
+@media (max-width: 360px) {
+  .wh-head .h2-xl { overflow-wrap: anywhere; }
 }
 
 /* ---------- footer ---------- */
@@ -976,6 +980,7 @@ a.btn-dark:hover, button.btn-dark:hover { color: var(--bg); opacity: .9; }
     font-size: 11px;
   }
   .footer-logo { font-size: 16px; }
+  .footer-links { flex-wrap: wrap; gap: 10px 18px; }
 }
 
 /* ---------- cookie notice ---------- */
