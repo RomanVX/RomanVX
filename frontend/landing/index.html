@@ -508,13 +508,13 @@
       <input class="ym-disable-keys" type="text" name="name" placeholder="Имя" autocomplete="name">
       <input class="ym-disable-keys" type="text" name="contact" placeholder="Телефон или Telegram" autocomplete="tel">
       <div class="cta-topics" role="group" aria-label="Тема заявки">
-        <button class="chip is-active" type="button" aria-pressed="true"><span class="d-only">Расчёт тарифа</span><span class="m-only">Расчёт</span></button>
-        <button class="chip" type="button" aria-pressed="false">Консультация</button>
-        <button class="chip" type="button" aria-pressed="false">Переезд</button>
+        <button class="chip is-active" type="button" aria-pressed="true" data-topic="calc"><span class="d-only">Расчёт тарифа</span><span class="m-only">Расчёт</span></button>
+        <button class="chip" type="button" aria-pressed="false" data-topic="consult">Консультация</button>
+        <button class="chip" type="button" aria-pressed="false" data-topic="move">Переезд</button>
       </div>
       <label class="cta-consent"><input type="checkbox" name="consent" required><span>Даю согласие на обработку моих персональных данных в соответствии с <a href="privacy.html" target="_blank">политикой конфиденциальности</a></span></label>
       <button class="btn btn-dark" type="submit">Отправить заявку</button>
-      <p class="calc-form-note" data-form-note hidden></p>
+      <p class="calc-form-note" data-form-note role="status" hidden></p>
     </form>
     <div class="cta-contacts mono-num m-only"><a href="tel:+79850971888">+7 985 097-18-88</a><a href="https://t.me/+79850971888">Telegram →</a></div>
   </div>
@@ -539,7 +539,7 @@
   <button class="cookie-ok" type="button" id="cookie-ok">Хорошо</button>
 </div>
 
-<script src="js/main.js?v=09cbe06c95e5"></script>
+<script src="js/main.js?v=426be5d88e1e"></script>
 <script src="js/cookie.js"></script>
 </body>
 </html>

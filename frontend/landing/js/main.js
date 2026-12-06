@@ -333,7 +333,6 @@
   });
 
   /* ---------- Forms → /api/landing/lead (Telegram) ---------- */
-  const TOPIC_KEYS = { 'Расчёт тарифа': 'calc', 'Расчёт': 'calc', 'Консультация': 'consult', 'Переезд': 'move' };
   document.querySelectorAll('[data-form]').forEach(form => {
     form.addEventListener('submit', async e => {
       e.preventDefault();
@@ -344,7 +343,7 @@
       const isCalc = form.classList.contains('calc-form');
       const isFbo = form.hasAttribute('data-fbo-form');
       const chip = form.querySelector('.chip.is-active');
-      const topic = isFbo ? 'fbo' : isCalc ? 'fix' : (TOPIC_KEYS[(chip?.textContent || '').trim()] || 'consult');
+      const topic = isFbo ? 'fbo' : isCalc ? 'fix' : (chip?.dataset.topic || 'consult');
       const payload = {
         name: (form.elements.name?.value || '').trim(),
         contact, topic, form: isCalc ? 'calc' : 'cta',
