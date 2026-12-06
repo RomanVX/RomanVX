@@ -122,7 +122,7 @@ _PUBLIC_PREFIXES = ("/api/auth/", "/api/cabinet", "/api/health",
                     "/api/tools/img/wb/")
 # менеджеру закрыты деньги: P&L, выплаты, ручные статьи, загрузка себеса.
 # Юнитка (…/unit) — разрешена.
-_MANAGER_BLOCKED = ("/api/finance/", "/api/upload/", "/api/dashboard/finance")
+_MANAGER_BLOCKED = ("/api/finance/", "/api/upload/", "/api/dashboard/finance", "/api/agents/")
 _MANAGER_ALLOWED_SUFFIX = ("/unit",)
 
 

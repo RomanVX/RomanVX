@@ -391,6 +391,9 @@ async def lifespan(app: FastAPI):
     task2 = asyncio.create_task(_warm_finance())
     task3 = asyncio.create_task(_keep_awake())
     asyncio.create_task(_funnel_daily())
+    from routers import agents as _agents_mod
+    if _agents_mod.enabled():
+        asyncio.create_task(_agents_mod.loop())     # недели WB для расчётов с агентами
     if READ_ONLY:
         # кабинет клиента: только чтение и аналитика. Ничего, что пишет в
         # кабинеты площадок (автоответы, мультисклад FBS, агент, слоты),
@@ -507,6 +510,8 @@ from routers import wms as _wms
 app.include_router(_wms.router)
 from routers import landing as _landing
 app.include_router(_landing.router)
+from routers import agents as _agents_r
+app.include_router(_agents_r.router)
 
 import auth as _auth
 app.include_router(_auth.router)
@@ -811,6 +816,11 @@ if FRONTEND_DIR.exists():
             FRONTEND_DIR / "development" / "orders.html",
             headers={"Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'self'"},
         )
+
+    @app.get("/agents", include_in_schema=False)
+    async def agents_app():
+        return FileResponse(str(FRONTEND_DIR / "agents.html"),
+                            headers={"Cache-Control": "no-cache"})
 
     @app.get("/wms")
     async def wms_app():
