@@ -45,8 +45,9 @@ function _rpProfitCell(m, p) {
   const c = rpCalc(m, p);
   if (!c) return '<span class="text-secondary">—</span>';
   const clr = c.profit >= 0 ? 'var(--pos)' : 'var(--neg)';
-  return `<b style="color:${clr}">${c.profit < 0 ? '−' : ''}${fmtRub(Math.abs(Math.round(c.profit)))}</b>
-    <div class="small text-secondary">${Math.round(c.margin)}% · б/у ${c.be ? fmtRub(Math.round(c.be)) : '—'}</div>`;
+  const est = m.estimated ? `<div class="small text-warning" title="Продаж за окно юнитки нет: комиссия — тариф площадки, логистика и хранение — типовые по группе, реклама 0${m.cogs ? '' : ', себестоимость не задана'}">≈ по группе${m.cogs ? '' : ', без себеса'}</div>` : '';
+  return `<b style="color:${clr}">${m.estimated ? '≈' : ''}${c.profit < 0 ? '−' : ''}${fmtRub(Math.abs(Math.round(c.profit)))}</b>
+    <div class="small text-secondary">${Math.round(c.margin)}% · б/у ${c.be ? fmtRub(Math.round(c.be)) : '—'}</div>${est}`;
 }
 
 function rpRender() {

@@ -83,10 +83,69 @@ async def get_repricer(request: Request, refresh: bool = False):
                          "site": round(seller * ratio) if ratio and seller else site,
                          "ratio": ratio}
         rows.append(row)
+    await _add_without_sales(rows, wb_items, oz_items, wb_live, locked)
     rows.sort(key=lambda r: -((r.get("oz") or {}).get("qty_m") or 0) - ((r.get("wb") or {}).get("qty_m") or 0))
     return {"rows": rows,
             "fetched": {"wb": (wb_m or {}).get("fetched_at") if isinstance(wb_m, dict) else None,
                         "oz": (oz_m or {}).get("fetched_at") if isinstance(oz_m, dict) else None}}
+
+
+def _median(vals):
+    v = sorted(x for x in vals if x is not None)
+    return v[len(v) // 2] if v else None
+
+
+def _typical(items: dict, sku: str) -> dict:
+    """Типовые затраты на штуку для товара без продаж: медиана по товарам той
+    же склейки (группы каталога), иначе того же бренда, иначе всех."""
+    import catalog as _cat
+    me = _cat.lookup(sku)
+    pools = [[i for k, i in items.items() if me.get("group") and _cat.lookup(k).get("group") == me["group"]],
+             [i for k, i in items.items() if _cat.lookup(k).get("brand") == me.get("brand")],
+             list(items.values())]
+    pool = next((p for p in pools if p), [])
+    return {k: _median([i.get(k) for i in pool]) for k in ("comm_pct", "acq_pct", "logist", "storage", "other")}
+
+
+async def _add_without_sales(rows, wb_items, oz_items, wb_live, locked):
+    """Товары каталога без продаж в окне юнитки — с живыми ценами и типовыми
+    затратами по группе (реклама 0), чтобы ими тоже можно было управлять."""
+    import catalog as _cat
+    import cost_store
+    from routers import tools
+    oz_live = await tools._oz_live_prices()
+    costs = {k.upper(): v for k, v in cost_store.get_costs().items()}
+    by_sku = {r["sku"]: r for r in rows}
+    for sku in sorted(k.upper() for k in _cat.CATALOG):
+        lp, lw = oz_live.get(sku), wb_live.get(sku)
+        need_oz = lp and lp.get("price") and sku not in oz_items
+        need_wb = lw and lw.get("discounted") and sku not in wb_items
+        if not need_oz and not need_wb:
+            continue
+        row = by_sku.get(sku)
+        if not row:
+            row = {"sku": sku, "name": _cat.lookup(sku).get("name", ""), "locked": sku in locked,
+                   "brand": _cat.lookup(sku).get("brand", "")}
+            rows.append(row)
+            by_sku[sku] = row
+        cogs = costs.get(sku, 0)
+        if need_oz:
+            t = _typical(oz_items, sku)
+            comm = max([c for c in (lp.get("comm_fbo"), lp.get("comm_fbs")) if c is not None] or [t["comm_pct"] or 0])
+            row["oz"] = {**t, "comm_pct": float(comm), "advert": 0, "price0": lp["price"], "cogs": cogs,
+                         "qty_m": 0, "qty_f": None, "estimated": True,
+                         "price": lp["price"], "old_price": lp.get("old_price"), "min_price": lp.get("min_price"),
+                         "site": lp.get("marketing_price"), "seller_eff": lp.get("marketing_seller_price"),
+                         "ratio": _ratio(lp.get("marketing_price"), lp["price"])}
+        if need_wb:
+            t = _typical(wb_items, sku)
+            ratios = [i.get("spp_live") for i in wb_items.values() if i.get("spp_live") is not None]
+            spp = _median(ratios)
+            ratio = round(1 - spp / 100, 4) if spp is not None else None
+            row["wb"] = {**t, "advert": 0, "price0": lw["discounted"], "cogs": cogs, "qty_m": 0, "qty_f": None,
+                         "estimated": True, "nm": lw.get("nmID"), "price": lw["discounted"],
+                         "full": lw.get("price"), "discount": lw.get("discount"),
+                         "site": round(lw["discounted"] * ratio) if ratio else None, "ratio": ratio}
 
 
 @router.post("/apply")

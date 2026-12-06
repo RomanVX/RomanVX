@@ -179,6 +179,12 @@ CATALOG: dict[str, dict[str, str]] = {
     "ST-08": {"name": "Спрей 15 мл клубника",          "brand": "Satisfucktion", "group": "Склейка спреи"},
     "ST-09": {"name": "Спрей 15 мл ваниль-карамель",   "brand": "Satisfucktion", "group": "Склейка спреи"},
     "ST-10": {"name": "Спрей 15 мл бабл гам",          "brand": "Satisfucktion", "group": "Склейка спреи"},
+    "ST-11": {"name": "Juicy Fruit 300 мл",            "brand": "Satisfucktion", "group": "Склейка Juicy Fruit"},
+    "ST-12": {"name": "Juicy Fruit 300 мл вишня",      "brand": "Satisfucktion", "group": "Склейка Juicy Fruit"},
+    "ST-13": {"name": "Juicy Fruit 300 мл",            "brand": "Satisfucktion", "group": "Склейка Juicy Fruit"},
+    "NST-11": {"name": "Набор «Ночная сказка»",        "brand": "Satisfucktion", "group": ""},
+    "NA-01": {"name": "Набор уходовой косметики ALOE", "brand": "Aloe",          "group": "Наборы AL"},
+    "NA-02": {"name": "Набор уходовой косметики ALOE", "brand": "Aloe",          "group": "Наборы AL"},
 }
 
 BRAND_ORDER = ["Джага", "Satisfucktion", "Aloe"]
