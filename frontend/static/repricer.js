@@ -77,6 +77,8 @@ function rpRender() {
   const gmap = {};
   rows.forEach(r => { const g = articleGroup({ supplierArticle: r.sku, brand: r.brand }); (gmap[g] = gmap[g] || []).push(r); });
   const groups = GROUP_ORDER.filter(g => gmap[g]).concat(Object.keys(gmap).filter(g => !GROUP_ORDER.includes(g)));
+  const ozUp = rows.filter(_rpOzUp);
+  if (ozUp.length) h += `<tr><td colspan="10" class="small" style="padding:6px 12px;color:var(--neg);position:sticky;left:0">⚠ На Ozon покупатель видит цену выше вашей: ${ozUp.map(r => esc(r.sku)).join(', ')}. Ozon сам поднимает цену — следите за заказами по этим товарам.</td></tr>`;
   groups.forEach(g => {
   h += `<tr class="table-secondary"><td colspan="10" style="padding:6px 12px;position:sticky;left:0"><strong>${esc(g)}</strong> <span class="text-secondary small">(${gmap[g].length} арт.)</span></td></tr>`;
   gmap[g].forEach(r => {
@@ -93,7 +95,9 @@ function rpRender() {
       h += `<td class="text-end" style="border-left:2px solid #3b82f6">${inp(c.oz, `oninput="rpSet('${s}','oz',this.value)"`, 80)}
           ${r.oz.old_price ? `<div class="small text-secondary"><s>${fmtRub(r.oz.old_price)}</s></div>` : ''}
           ${r.oz.seller_eff && r.oz.price && r.oz.seller_eff < r.oz.price - 1 ? `<div class="small" style="color:var(--neg)" title="Акция или стратегия Ozon сейчас продаёт ниже вашей цены">продаётся по ${fmtRub(r.oz.seller_eff)}</div>` : ''}</td>
-        <td class="text-end" style="color:var(--gold)">${site ? fmtRub(site) : '—'}${r.oz.ratio ? `<div class="small text-secondary">${Math.round((1 - r.oz.ratio) * 100)}% скидка Ozon</div>` : ''}</td>
+        <td class="text-end" style="color:${_rpOzUp(r) ? 'var(--neg)' : 'var(--gold)'}">${site ? fmtRub(site) : '—'}${r.oz.ratio ? (_rpOzUp(r)
+            ? `<div class="small fw-semibold" style="color:var(--neg)" title="Покупатель видит цену выше вашей: Ozon не доплачивает, а наценивает. Следите за заказами">Ozon дороже на ${Math.round((r.oz.ratio - 1) * 100)}%</div>`
+            : `<div class="small text-secondary">${Math.round((1 - r.oz.ratio) * 100)}% скидка Ozon</div>`) : ''}</td>
         <td class="text-end">${inp(c.ozMin, `oninput="rpSet('${s}','ozMin',this.value)"`, 74, 'Минимальная цена: ниже акции и стратегии Ozon не опустят')}</td>
         <td class="text-end rp-ozp">${_rpProfitCell(r.oz, c.oz)}</td>`;
     } else h += `<td colspan="4" class="text-center text-secondary small" style="border-left:2px solid #3b82f6">нет продаж на Ozon</td>`;
@@ -171,3 +175,8 @@ async function rpApply(sku, btn) {
     alert('Не получилось: ' + err.message);
   }
 }
+
+// Цена для покупателя на Ozon выше цены продавца (отрицательный соинвест,
+// возможен после отмены «баллов за скидки» с 01.12.2026). Цена на сайте —
+// оценка по индексу цен, поэтому порог 2%.
+function _rpOzUp(r) { return !!(r.oz && r.oz.ratio && r.oz.ratio > 1.02); }
