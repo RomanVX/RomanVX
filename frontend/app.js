@@ -53,6 +53,7 @@ async function loadCabinetInfo() {
     _cab = await (await fetch('/api/cabinet')).json();
   } catch (e) { return; }
   if (_cab.group_order) GROUP_ORDER = _cab.group_order;
+  { const rp = document.getElementById('navRepricer'); if (rp) rp.hidden = _cab.id !== 'biomed'; }   // репрайсер — только Biomed
   if (_me) applyRole();
   if (_cab.brand_order) BRAND_ORDER = _cab.brand_order;
   if (_cab.subgroups) SUBGROUPS = _cab.subgroups;
@@ -201,6 +202,118 @@ function articleGroup(r) {
   const sku = r.supplierArticle || r.sku || '';
   for (const sg of SUBGROUPS) if (sg.skus.includes(sku)) return sg.name;
   return BRAND_ORDER.includes(r.brand) ? r.brand : 'Прочее';
+}
+
+// ── Дерево группировки (кабинет с принципалами — Технолюкс) ───────────────────
+// принципал → бренд → вид товара → модель → артикулы. Пути приходят с сервера
+// (/api/group-tree, catalog_tree.py); пустой уровень пропускается. В остальных
+// кабинетах TREE пустой и отчёты группируют как раньше (articleGroup).
+let TREE = null;               // {paths: {SKU: [принципал, бренд, вид, модель]}, order: [...]}
+const _treeOpen = {};          // id узла → раскрыт ли (переопределение умолчания)
+const _treeLvl = {};           // id узла → уровень (0 принципал … 3 модель)
+
+async function loadGroupTree() {
+  try {
+    const d = await (await fetch('/api/group-tree')).json();
+    TREE = d && d.paths ? d : null;
+  } catch (e) { TREE = null; }
+}
+
+function treeOn() { return !!TREE; }
+
+function _treePath(sku, brand) {
+  const p = TREE.paths[String(sku || '').toUpperCase()];
+  if (p) return p;
+  const b = String(brand || '').trim();
+  return [(TREE.brands || {})[b.toLowerCase()] || 'Без принципала', b || 'Без бренда', '', ''];
+}
+
+function _treeId(path) {
+  let h = 5381;
+  for (let i = 0; i < path.length; i++) h = ((h * 33) ^ path.charCodeAt(i)) >>> 0;
+  return 't' + h.toString(36);
+}
+
+// по умолчанию раскрыты принципалы, бренды и виды; модели свёрнуты
+function _treeIsOpen(id) { return id in _treeOpen ? _treeOpen[id] : (_treeLvl[id] ?? 0) < 3; }
+
+// Вставляет атрибуты дерева в каждую <tr> фрагмента; отступ и стрелка — в
+// первую ячейку. Свои onclick/скрытие строки группы из отчёта убираются.
+function _treeDeco(html, d) {
+  let first = true;
+  html = html.replace(/<tr\b([^>]*)>/g, (m, attrs) => {
+    // скрытие снимаем только с первой строки: подстроки (фразы и т.п.) раскрывает сам отчёт
+    if (first) attrs = attrs.replace(/display\s*:\s*none;?/g, '');
+    const head = d.head && first;
+    if (head) attrs = attrs.replace(/\s(onclick|onkeydown|tabindex|role|aria-expanded)="[^"]*"/g, '');
+    let add = ` data-tanc="${d.anc.join(' ')}"` + (d.hidden ? ' hidden' : '');
+    if (head) {
+      const cls = `tree-h tree-l${d.lvl}`;
+      if (/\sclass="/.test(attrs)) attrs = attrs.replace(/\sclass="/, ` class="${cls} `);
+      else add += ` class="${cls}"`;
+      add += ` data-tid="${d.id}" tabindex="0" role="button" aria-expanded="${d.open}"`
+           + ` onclick="treeToggle('${d.id}',this)"`
+           + ` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();treeToggle('${d.id}',this)}"`;
+    }
+    first = false;
+    return `<tr${attrs}${add}>`;
+  });
+  const pad = `<span class="tree-ind" style="display:inline-block;width:${d.depth * 16}px"></span>`
+    + (d.head ? `<span class="tree-arr">${d.open ? '▼' : '▶'}</span>` : '');
+  return html.replace(/<td\b[^>]*>/, m => m + pad);
+}
+
+// Тело таблицы деревом. items — строки отчёта в нужном порядке (порядок
+// моделей/артикулов внутри узла — по первому появлению); o.sku(r), o.brand(r);
+// o.group(label, rows, node) → <tr> группы с итогами по rows; o.item(r) → <tr> артикула.
+function treeRows(items, o) {
+  const root = { ch: [], map: {} };
+  items.forEach(r => {
+    const path = _treePath(o.sku(r), o.brand ? o.brand(r) : '');
+    let n = root, key = '';
+    path.forEach((lab, lvl) => {
+      if (!lab) return;
+      key += '\u0001' + lvl + lab;
+      let k = n.map[lab];
+      if (!k) {
+        k = n.map[lab] = { lab, lvl, id: _treeId(key), ch: [], map: {}, all: [] };
+        _treeLvl[k.id] = lvl;
+        n.ch.push({ node: k });
+      }
+      k.all.push(r);
+      n = k;
+    });
+    n.ch.push({ item: r });
+  });
+  const ord = (list, order) => list.sort((a, b) => {
+    const ia = order.indexOf(a.node.lab), ib = order.indexOf(b.node.lab);
+    return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+  });
+  let html = '';
+  const walk = (n, anc, depth, vis) => {
+    let ch = n.ch;
+    if (ch.length && ch[0].node && ch[0].node.lvl === 0) ch = ord(ch.slice(), TREE.order || []);
+    else if (ch.length && ch[0].node && ch[0].node.lvl === 1) ch = ord(ch.slice(), BRAND_ORDER);
+    ch.forEach(c => {
+      if (c.item) { html += _treeDeco(o.item(c.item), { anc, depth, hidden: !vis }); return; }
+      const k = c.node, open = _treeIsOpen(k.id);
+      html += _treeDeco(o.group(k.lab, k.all, k), { head: true, id: k.id, lvl: k.lvl, anc, depth, open, hidden: !vis });
+      walk(k, anc.concat(k.id), depth + 1, vis && open);
+    });
+  };
+  walk(root, [], 0, true);
+  return html;
+}
+
+function treeToggle(id, el) {
+  _treeOpen[id] = !_treeIsOpen(id);
+  el.setAttribute('aria-expanded', _treeOpen[id]);
+  const arr = el.querySelector('.tree-arr');
+  if (arr) arr.textContent = _treeOpen[id] ? '▼' : '▶';
+  const box = el.closest('tbody') || el.closest('table');
+  box.querySelectorAll(`tr[data-tanc~="${id}"]`).forEach(tr => {
+    tr.hidden = !tr.dataset.tanc.split(' ').every(_treeIsOpen);
+  });
 }
 
 // Среднее продаж/день по платформам (для сортировки в остатках)
@@ -784,18 +897,37 @@ function renderStocksTable() {
     </tr>
   </thead>`;
 
-  const bodyRows = orderedGroups.map(([grp, rows]) => {
-    const grpRow = `<tr class="table-secondary">
-      <td colspan="12"><strong>${grp}</strong> <span class="text-secondary small">(${rows.length} арт.)</span></td>
-    </tr>`;
-    const itemRows = rows.map(r => `<tr style="font-size:14px">
+  const itemRow = r => `<tr style="font-size:14px">
       <td><code style="color:var(--val-soft)">${r.supplierArticle}</code></td>
       <td style="color:var(--val)">${r.name}</td>
       <td class="text-secondary small">${r.brand}</td>
       ${cell(r.wb_qty, r.wb_per_day, r.wb_days)}
       ${cell(r.oz_qty, r.oz_per_day, r.oz_days)}
       ${cell(r.ym_qty, r.ym_per_day, r.ym_days)}
-    </tr>`).join('');
+    </tr>`;
+  if (treeOn()) {
+    // итог узла: остатки и продажи/день суммой, дни — от суммы
+    const sumCell = (rows, mp) => {
+      const q = rows.reduce((a, r) => a + (+r[mp + '_qty'] || 0), 0);
+      const v = rows.reduce((a, r) => a + (+r[mp + '_per_day'] || 0), 0);
+      return cell(q, v, v > 0 ? Math.round(q / v) : 999);
+    };
+    const body = treeRows(sorted.slice().sort((a, b) => avgPerDay(b) - avgPerDay(a)), {
+      sku: r => r.supplierArticle, brand: r => r.brand, item: itemRow,
+      group: (lab, rows) => `<tr class="table-secondary"><td colspan="3"><strong>${esc(lab)}</strong>
+        <span class="text-secondary small">(${rows.length} арт.)</span></td>
+        ${sumCell(rows, 'wb')}${sumCell(rows, 'oz')}${sumCell(rows, 'ym')}</tr>`,
+    });
+    wrap.innerHTML = `<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+      ${header}<tbody>${body}</tbody></table></div>`;
+    return;
+  }
+
+  const bodyRows = orderedGroups.map(([grp, rows]) => {
+    const grpRow = `<tr class="table-secondary">
+      <td colspan="12"><strong>${grp}</strong> <span class="text-secondary small">(${rows.length} арт.)</span></td>
+    </tr>`;
+    const itemRows = rows.map(itemRow).join('');
     return grpRow + itemRows;
   }).join('');
 
@@ -1643,7 +1775,8 @@ function _ordersTableHTML() {
   });
   tbody += '</tr>';
 
-  orderedGroups.forEach(([grp, grpSkus], gi) => {
+  const grpHtml = (grp, grpSkus, grpId, tree) => {
+    let tbody = '';
     // промежуточный итог по группе (включая отмены)
     const bRub       = Array(n).fill(0);
     const bQty       = Array(n).fill(0);
@@ -1657,7 +1790,6 @@ function _ordersTableHTML() {
       if (s.cancel_rub) s.cancel_rub.forEach((v, i) => { bCancelRub[i] += v; });
     });
 
-    const grpId = `grp-${mp}-${gi}`;
     const GRP_BG = 'background:var(--chip-bg);color:var(--chip-ink);';
 
     // Строка-заголовок группы со стрелкой сворачивания
@@ -1665,9 +1797,9 @@ function _ordersTableHTML() {
       onclick="toggleGrpRows('${grpId}')"
       onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleGrpRows('${grpId}')}">`;
     tbody += `<td class="fw-semibold ps-2" style="${GRP_BG}padding:6px 8px">`
-           + `<span id="arr-${grpId}" style="display:inline-block;width:14px;font-size:0.8rem;color:var(--muted)">▶</span>`
-           + `<span class="me-1" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${_groupColor(grp)}"></span>`
-           + `<strong>${grp}</strong> <span class="small" style="color:var(--muted)">(${grpSkus.length} арт.)</span></td>`;
+           + (tree ? '' : `<span id="arr-${grpId}" style="display:inline-block;width:14px;font-size:0.8rem;color:var(--muted)">▶</span>`
+           + `<span class="me-1" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${_groupColor(grp)}"></span>`)
+           + `<strong>${esc(grp)}</strong> <span class="small" style="color:var(--muted)">(${grpSkus.length} арт.)</span></td>`;
 
     // Ячейки по неделям: сумма = все заказы (как «Заказали» воронки WB),
     // под ней — доля отменённых из них (по дате заказа)
@@ -1687,9 +1819,10 @@ function _ordersTableHTML() {
       tbody += _qtyCell(bQty[i], 'small fw-semibold', GRP_BG);
     });
     tbody += '</tr>';
-
-    // строки SKU — по умолчанию скрыты
-    grpSkus.forEach(s => {
+    return tbody;
+  };
+  const skuHtml = (s, grpId) => {
+      let tbody = '';
       tbody += `<tr data-row="sku" data-grp="${grpId}" style="display:none;background:var(--t-sku-row)">`;
       tbody += `<td class="ps-4 small" style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.name || s.sku)}">`
              + `<span class="badge me-1" style="background:${col}22;color:${col};font-size:10px">${s.sku}</span>`
@@ -1699,8 +1832,23 @@ function _ordersTableHTML() {
         tbody += _qtyCell(s.qty[i], 'small');
       });
       tbody += '</tr>';
+      return tbody;
+  };
+
+  if (treeOn()) {
+    const sum = s => s.rub.reduce((x, y) => x + y, 0);
+    tbody += treeRows(skus.slice().sort((a, b) => sum(b) - sum(a)), {
+      sku: s => s.sku, brand: s => s.brand,
+      group: (lab, rows) => grpHtml(lab, rows, '', true),
+      item: s => skuHtml(s, ''),
     });
-  });
+  } else {
+    orderedGroups.forEach(([grp, grpSkus], gi) => {
+      const grpId = `grp-${mp}-${gi}`;
+      tbody += grpHtml(grp, grpSkus, grpId, false);
+      grpSkus.forEach(s => { tbody += skuHtml(s, grpId); });
+    });
+  }
 
   // ── tfoot: бублики доли групп по неделям + % справа ──────────────────────
   let tfoot = '';
@@ -1842,16 +1990,16 @@ function renderOrdersSummary() {
   // бренды и лидеры: прошлая полная неделя против позапрошлой
   const groups = {};
   w.skus.forEach(s => {
-    const g = articleGroup(s);
+    const g = treeOn() ? _treePath(s.sku, s.brand)[0] : articleGroup(s);
     const t = groups[g] || (groups[g] = { r: 0, p: 0, c: 0 });
     t.r += s.rub[Lw] || 0; t.p += (Pw >= 0 ? s.rub[Pw] : 0) || 0; t.c += ((s.cancel_rub || [])[Lw] || 0);
   });
   const totL = w.total_rub[Lw] || 0;
   const gRows = Object.entries(groups).filter(([, t]) => t.r || t.p).sort((a, b) => b[1].r - a[1].r);
   const brandTbl = gRows.length > 1 ? `<div class="card border-0 bg-card h-100"><div class="card-body p-2">
-      <div class="fw-semibold small mb-1">Бренды за прошлую неделю</div>
+      <div class="fw-semibold small mb-1">${treeOn() ? 'Принципалы' : 'Бренды'} за прошлую неделю</div>
       <div class="table-responsive"><table class="table table-sm mb-0 ord-sum-tbl"><thead><tr>
-        <th>Бренд</th><th class="text-end">₽</th><th class="text-end">к пред.</th><th class="text-end">доля</th>${gRows.some(([, t]) => t.c) ? '<th class="text-end">отмены</th>' : ''}
+        <th>${treeOn() ? 'Принципал' : 'Бренд'}</th><th class="text-end">₽</th><th class="text-end">к пред.</th><th class="text-end">доля</th>${gRows.some(([, t]) => t.c) ? '<th class="text-end">отмены</th>' : ''}
       </tr></thead><tbody>${gRows.slice(0, 12).map(([g, t]) => `<tr>
         <td><span class="me-1" style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${_groupColor(g)}"></span>${esc(g)}</td>
         <td class="text-end">${_fmtShort(t.r)}</td><td class="text-end">${_pctDelta(t.r, t.p)}</td>
@@ -3069,10 +3217,9 @@ function renderUnitPerUnit() {
     + COLS.map((l, i) => `<th class="${i > 1 ? 'text-end' : ''}" style="${i > 2 ? 'border-left:1px solid var(--sep);' : ''}">${l}</th>`).join('')
     + `</tr></thead><tbody>`;
 
-  orderedGroups.forEach(([gname, list]) => {
-    list.sort((a, b) => b.price0 - a.price0);
-    html += `<tr style="background:var(--surface-3);font-weight:600"><td colspan="${COLS.length}" style="padding:6px 10px;color:var(--val)">${gname} <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
-    list.forEach(b => {
+  const puGroup = (gname, list) => `<tr style="background:var(--surface-3);font-weight:600"><td colspan="${COLS.length}" style="padding:6px 10px;color:var(--val)">${esc(gname)} <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
+  const puItem = b => {
+      let html = '';
       const price = _perUnitPrice[b.sku] != null ? _perUnitPrice[b.sku] : b.price0;
       html += `<tr style="background:var(--t-row)" data-sku="${esc(b.sku)}">
         <td style="padding:5px 10px"><code style="color:var(--val-soft)">${esc(b.sku)}</code></td>
@@ -3091,8 +3238,18 @@ function renderUnitPerUnit() {
         <td class="text-end pu-profit" style="padding:5px 10px;border-left:1px solid var(--sep)"></td>
         <td class="text-end pu-margin" style="padding:5px 10px"></td>
       </tr>`;
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(rows.slice().sort((a, b) => b.price0 - a.price0),
+      { sku: b => b.sku, brand: b => b.brand, group: puGroup, item: puItem });
+  } else {
+    orderedGroups.forEach(([gname, list]) => {
+      list.sort((a, b) => b.price0 - a.price0);
+      html += puGroup(gname, list);
+      list.forEach(b => { html += puItem(b); });
     });
-  });
+  }
   html += `</tbody></table></div>`;
   wrap.innerHTML = html;
   // первичный расчёт всех строк
@@ -3235,16 +3392,18 @@ function renderUnitMonth() {
     <td style="padding:6px 10px;color:var(--val)" colspan="2">ИТОГО ${isOz ? 'Ozon' : isYm ? 'ЯМ' : 'WB'}</td>
     <td></td>${COLS.slice(3).map(([k]) => cell(k, T, null)).join('')}</tr>`;
 
-  orderedGroups.forEach(([gname, list]) => {
+  const umGroup = (gname, list) => {
     const G = derive(list.reduce((acc, { c }) => {
       Object.keys(c).forEach(k => { if (typeof c[k] === 'number') acc[k] = (acc[k] || 0) + c[k]; });
       return acc;
     }, {}));
     if (G) { G.roi = G.cogs > 0 ? Math.round(G.profit / G.cogs * 100) : null; }
-    html += `<tr style="background:var(--surface-3);font-weight:600">
-      <td colspan="3" style="padding:6px 10px;color:var(--val)">${gname} <span class="text-secondary small">(${list.length} арт.)</span></td>
+    return `<tr style="background:var(--surface-3);font-weight:600">
+      <td colspan="3" style="padding:6px 10px;color:var(--val)">${esc(gname)} <span class="text-secondary small">(${list.length} арт.)</span></td>
       ${COLS.slice(3).map(([k]) => cell(k, G, null)).join('')}</tr>`;
-    list.forEach(({ r, c }) => {
+  };
+  const umItem = ({ r, c }) => {
+      let html = '';
       html += `<tr style="background:var(--t-row)">${COLS.map(([k]) => cell(k, c, r)).join('')}</tr>`;
       if (c.fbs && c.fbs.qty) {
         const f = c.fbs;
@@ -3254,8 +3413,17 @@ function renderUnitMonth() {
           ↳ <b>FBS</b>: ${fmt(f.qty)} шт · выкупы ${fmtRub(f.revenue)} · комиссия −${fmtRub(Math.abs(f.commission || 0))} · логистика −${fmtRub(Math.abs(f.delivery || 0))}
           <span class="text-secondary">· FBO: ${fmt(Math.max(fbo.qty, 0))} шт / ${fmtRub(Math.max(fbo.rev, 0))} · хранение и реклама общие на карточку</span></td></tr>`;
       }
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(Object.values(groupMap).flat().sort((a, b) => (b.c.revenue || 0) - (a.c.revenue || 0)),
+      { sku: x => x.r.sku, brand: x => x.r.brand, group: umGroup, item: umItem });
+  } else {
+    orderedGroups.forEach(([gname, list]) => {
+      html += umGroup(gname, list);
+      list.forEach(x => { html += umItem(x); });
     });
-  });
+  }
 
   html += `</tbody></table></div>`;
   const preciseMks = _unitData.advert_precise_months || [];
@@ -3416,12 +3584,13 @@ function _docsMatrixHtml() {
   });
   const groups = GROUP_ORDER.filter(g => groupMap[g]).concat(
     Object.keys(groupMap).filter(g => !GROUP_ORDER.includes(g)));
-  [...new Set(groups)].forEach(g => {
-    const list = groupMap[g];
+  const dGroup = (g, list) => {
     const bad = list.filter(i => ['none', 'expired'].includes(i.registry.status)).length;
-    html += `<tr class="table-secondary"><td colspan="4" style="padding:5px 12px"><strong>${esc(g)}</strong>
+    return `<tr class="table-secondary"><td colspan="4" style="padding:5px 12px"><strong>${esc(g)}</strong>
       ${bad ? `<span class="small" style="color:var(--neg)"> · проблем: ${bad}</span>` : ' <span class="small" style="color:var(--pos)">· ок</span>'}</td></tr>`;
-    list.forEach(i => {
+  };
+  const dItem = i => {
+      let html = '';
       const r = i.registry;
       const [ic, lbl] = ST[r.status] || ST.none;
       const ozSt = i.on_ozon ? (ST[i.ozon] || ST.none) : null;
@@ -3432,8 +3601,16 @@ function _docsMatrixHtml() {
         <td class="small ${r.status === 'expired' ? 'text-danger' : r.status === 'soon' ? 'text-warning' : 'text-secondary'}">${esc(r.valid_to || '—')}</td>
         <td>${ozSt ? `${ozSt[0]} <span class="small text-secondary">${ozSt[1]}</span>` : '<span class="small" style="opacity:.35">не на Ozon</span>'}</td>
       </tr>`;
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(m.items, { sku: i => i.sku, brand: i => i.group, group: dGroup, item: dItem });
+  } else {
+    [...new Set(groups)].forEach(g => {
+      html += dGroup(g, groupMap[g]);
+      groupMap[g].forEach(i => { html += dItem(i); });
     });
-  });
+  }
   html += `</tbody></table></div>
     <div class="text-secondary small mt-2">Документ в реестре — общий (декларация ТР ТС 009/2011 покрывает все площадки). Колонка Ozon — факт привязки в ЛК Ozon из API. Для WB и ЯМ отдельной привязки не требуется — документ предъявляется по запросу.</div>
   </div>`;
@@ -3714,13 +3891,14 @@ function renderWhStocks() {
     (groupMap[g] = groupMap[g] || []).push(i);
   });
   const cols = 6 + whTop.length + (otherQty ? 1 : 0);
-  GROUP_ORDER.filter(g => groupMap[g]).forEach(g => {
-    const list = groupMap[g];
+  const whGroup = (g, list) => {
     const gQty = list.reduce((s, i) => s + i.qty, 0);
     const gVal = list.reduce((s, i) => s + i.value, 0);
-    html += `<tr class="table-secondary"><td colspan="${cols}" style="padding:5px 12px"><strong>${esc(g)}</strong>
+    return `<tr class="table-secondary"><td colspan="${cols}" style="padding:5px 12px"><strong>${esc(g)}</strong>
       <span class="text-secondary small">· ${fmt(gQty)} шт · ${fmtRub(gVal)}</span></td></tr>`;
-    list.forEach(i => {
+  };
+  const whItem = i => {
+      let html = '';
       const others = i.qty - whTop.reduce((s, w) => s + (i.warehouses[w.name] || 0), 0);
       html += `<tr>
         <td style="position:sticky;left:0;background:var(--t-sticky);padding:4px 12px"><code style="color:var(--val-soft)">${esc(i.sku)}</code>
@@ -3732,8 +3910,16 @@ function renderWhStocks() {
         <td class="text-end text-secondary">${i.from_client || '—'}</td>` +
         whTop.map(w => `<td class="text-end">${i.warehouses[w.name] ? fmt(i.warehouses[w.name]) : '<span style="opacity:.25">·</span>'}</td>`).join('') +
         (otherQty ? `<td class="text-end text-secondary">${others > 0 ? fmt(others) : '<span style="opacity:.25">·</span>'}</td>` : '') + `</tr>`;
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(Object.values(groupMap).flat(), { sku: i => i.sku, brand: i => i.group, group: whGroup, item: whItem });
+  } else {
+    GROUP_ORDER.filter(g => groupMap[g]).forEach(g => {
+      html += whGroup(g, groupMap[g]);
+      groupMap[g].forEach(i => { html += whItem(i); });
     });
-  });
+  }
   html += `</tbody></table></div></div></div>
   <div class="text-secondary small mt-2">Склады отсортированы по объёму, показан топ-8${otherQty ? ' (+«Прочие»)' : ''}. «💰 Заморожено» — деньги в товаре на складах WB по себестоимости. Обновлено: ${d.fetched_at}</div>`;
   wrap.innerHTML = html;
@@ -4407,9 +4593,18 @@ function renderFunnel() {
       <th class="text-end">Выручка</th>
       <th style="min-width:260px">Узкое место</th>
     </tr></thead><tbody>`;
-  orderedGroups.forEach(([gname, list]) => {
-    html += `<tr class="table-secondary"><td colspan="11" style="padding:6px 12px"><strong>${gname}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
-    list.forEach(it => {
+  const fnGroup = (gname, list) => {
+    if (!treeOn()) return `<tr class="table-secondary"><td colspan="11" style="padding:6px 12px"><strong>${gname}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
+    const S = k => list.reduce((a, it) => a + (+it[k] || 0), 0);
+    const se = S('search'), pd = S('pdp'), tc = S('tocart'), or = S('orders');
+    const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '—';
+    return `<tr class="table-secondary"><td style="padding:6px 12px"><strong>${esc(gname)}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td>
+      <td></td><td class="text-end">${fmt(se)}</td><td class="text-end">${fmt(pd)}</td><td class="text-end">${pct(pd, se)}</td>
+      <td class="text-end">${fmt(tc)}</td><td class="text-end">${pct(tc, pd)}</td><td class="text-end">${fmt(or)}</td>
+      <td class="text-end">${pct(or, tc)}</td><td class="text-end">${fmtRub(S('revenue'))}</td><td></td></tr>`;
+  };
+  const fnItem = it => {
+      let html = '';
       const [lbl, clr] = _FUNNEL_BN[it.bottleneck] || _FUNNEL_BN.ok;
       // мини-воронка: 4 сегмента с шириной по log
       const seg = (v, max) => Math.max(4, Math.round(Math.min(1, (v || 0) / (max || 1)) * 60));
@@ -4429,8 +4624,16 @@ function renderFunnel() {
         <td class="text-end" style="color:var(--pos)">${fmtRub(it.revenue)}</td>
         <td class="small"><span style="color:${clr};font-weight:600">${lbl}</span> <span class="text-secondary">${esc(it.bottleneck_why)}</span></td>
       </tr>`;
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(d.items, { sku: it => it.sku, brand: it => it.group, group: fnGroup, item: fnItem });
+  } else {
+    orderedGroups.forEach(([gname, list]) => {
+      html += fnGroup(gname, list);
+      list.forEach(it => { html += fnItem(it); });
     });
-  });
+  }
   html += `</tbody></table></div></div></div>
   <div class="text-secondary small mt-2">Premium-аналитика Ozon за период <b>${d.period || d.days + ' дней'}</b> (полные дни, сегодня/вчера исключены — Ozon отдаёт с задержкой). «Показы» — только из поиска/каталога; карточку могут открыть и напрямую (реклама, ссылка, избранное), а заказ оформить без корзины («Купить сразу») — поэтому проценты в корзину/выкуп иногда выше 100%, это не ошибка, а не-строгая воронка. Товары с проблемной воронкой — сверху. Обновлено: ${d.fetched_at}</div>`;
   wrap.innerHTML = html;
@@ -4721,9 +4924,14 @@ function renderOzPhrases() {
       <th class="text-end">Показы</th><th class="text-end">Клики</th>
       <th class="text-end" title="Клики/показы">CTR</th>
     </tr></thead><tbody>`;
-  orderedGroups.forEach(([gname, list]) => {
-    html += `<tr class="table-secondary"><td colspan="4" style="padding:6px 12px"><strong>${gname}</strong> <span class="text-secondary small">(${list.length} тов.)</span></td></tr>`;
-    list.forEach(it => {
+  const phGroup = (gname, list) => {
+    if (!treeOn()) return `<tr class="table-secondary"><td colspan="4" style="padding:6px 12px"><strong>${gname}</strong> <span class="text-secondary small">(${list.length} тов.)</span></td></tr>`;
+    const v = list.reduce((a, it) => a + (+it.views || 0), 0), c = list.reduce((a, it) => a + (+it.clicks || 0), 0);
+    return `<tr class="table-secondary"><td style="padding:6px 12px"><strong>${esc(gname)}</strong> <span class="text-secondary small">(${list.length} тов.)</span></td>
+      <td class="text-end">${fmt(v)}</td><td class="text-end">${fmt(c)}</td><td class="text-end">${v ? Math.round(c / v * 1000) / 10 + '%' : '—'}</td></tr>`;
+  };
+  const phItem = it => {
+      let html = '';
       // строка товара — кликабельная, раскрывает фразы
       html += `<tr style="background:var(--surface-3);cursor:pointer" onclick="toggleOzPhrRow('${esc(it.sku)}')">
         <td style="position:sticky;left:0;background:var(--surface-3);padding:6px 12px">
@@ -4742,8 +4950,16 @@ function renderOzPhrases() {
           <td class="text-end small" style="color:var(--val)">${fmt(f.clicks)}</td>
           <td class="text-end small" style="color:${_phrCtrClr(f.ctr)}">${f.ctr}%</td></tr>`;
       });
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(Object.values(groupMap).flat(), { sku: it => it.art || it.sku, brand: it => it.group, group: phGroup, item: phItem });
+  } else {
+    orderedGroups.forEach(([gname, list]) => {
+      html += phGroup(gname, list);
+      list.forEach(it => { html += phItem(it); });
     });
-  });
+  }
   html += `</tbody></table></div></div></div>
   <div class="text-secondary small mt-2">Поисковые запросы рекламы Ozon за <b>${d.period || d.days + ' дней'}</b>, сгруппированы по товарам и категориям. Клик по товару — раскрыть его фразы. Высокий CTR (зелёный) — целевой запрос, усилить ставку; низкий CTR при больших показах (красный) — нецелевой, в минус-слова. Обновлено: ${d.fetched_at}</div>`;
   wrap.innerHTML = html;
@@ -5356,10 +5572,9 @@ function renderMargin() {
         <input type="number" step="1" value="${t}" onchange="setMarginTgtN(${i}, this.value)"
           style="width:52px;text-align:right;background:rgba(251,191,36,.14);border:1px solid var(--border);border-radius:6px;color:var(--ink);padding:1px 4px">%</th>`).join('')}
     </tr></thead><tbody>`;
-  orderedGroups.forEach(([gname, list]) => {
-    list.sort((a, b) => b.qty - a.qty);
-    html += `<tr class="table-secondary"><td colspan="17" style="padding:6px 12px"><strong>${gname}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
-    list.forEach(b => {
+  const mgGroup = (gname, list) => `<tr class="table-secondary"><td colspan="17" style="padding:6px 12px"><strong>${esc(gname)}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
+  const mgItem = b => {
+      let html = '';
       const price = _marginPrice[b.sku] != null ? _marginPrice[b.sku] : _mgBase(b);
       const cogs = _marginCost[b.sku] != null ? _marginCost[b.sku] : b.cogs;
       const drr = _marginDrr[b.sku] != null ? _marginDrr[b.sku] : _marginDrr0(b);
@@ -5395,8 +5610,18 @@ function renderMargin() {
           <td style="position:sticky;left:0;background:var(--t-sticky);padding:2px 12px 4px 26px" class="small text-secondary">↳ FBS Чехов</td>
           <td colspan="16" class="small mg-fbsline" style="padding:2px 10px;color:var(--ink-2)"></td></tr>`;
       }
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(Object.values(groupMap).flat().sort((a, b) => b.qty - a.qty),
+      { sku: b => b.sku, brand: b => b.group, group: mgGroup, item: mgItem });
+  } else {
+    orderedGroups.forEach(([gname, list]) => {
+      list.sort((a, b) => b.qty - a.qty);
+      html += mgGroup(gname, list);
+      list.forEach(b => { html += mgItem(b); });
     });
-  });
+  }
   html += `</tbody></table></div></div></div>`;
   // сноска: действующая комиссия WB по категориям (официальный тариф)
   const bySubject = {};
@@ -5754,10 +5979,15 @@ function renderProductolog() {
     return row;
   };
   if (!items.length) html += `<tr><td colspan="6" class="text-center text-secondary py-4">По запросу «${esc(_prodQ)}» артикулов нет</td></tr>`;
-  orderedGroups.forEach(([gname, list]) => {
-    html += `<tr class="table-secondary"><td colspan="6" style="padding:6px 12px"><strong>${gname}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
-    list.forEach(it => { html += rowHtml(it); });
-  });
+  const plGroup = (gname, list) => `<tr class="table-secondary"><td colspan="6" style="padding:6px 12px"><strong>${esc(gname)}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
+  if (treeOn()) {
+    html += treeRows(items, { sku: it => it.sku, brand: it => it.group, group: plGroup, item: rowHtml });
+  } else {
+    orderedGroups.forEach(([gname, list]) => {
+      html += plGroup(gname, list);
+      list.forEach(it => { html += rowHtml(it); });
+    });
+  }
   html += `</tbody></table></div></div></div>
   <div class="text-secondary small mt-2">Проблемные товары сверху (по доле негативных отзывов). Проценты в плюсах/минусах — доля отзывов, где тема упомянута. Анализ пересобирается автоматически, когда накапливаются новые отзывы.</div>`;
   // сохранить прокрутку — автообновление не должно сбрасывать чтение
@@ -5772,7 +6002,8 @@ function renderProductolog() {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
-function initDashboard() {
+async function initDashboard() {
+  await loadGroupTree();
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem('mp_nav') || 'null'); sessionStorage.removeItem('mp_nav'); } catch (e) {}
   let restored = false;
@@ -6222,16 +6453,29 @@ function renderRatingsTable(ratings) {
     <thead><tr><th>Артикул</th><th>Название</th>
       <th class="text-center">Ozon</th><th class="text-center">WB</th><th class="text-center">YM</th>
     </tr></thead><tbody>`;
-  for (const [grp, rows] of orderedGroups) {
-    html += `<tr class="table-secondary"><td colspan="5"><strong>${grp}</strong> <span class="text-secondary small">(${rows.length} арт.)</span></td></tr>`;
-    for (const r of rows) {
-      html += `<tr>
+  const rtItem = r => `<tr>
         <td class="text-secondary small">${r.sku}</td>
         <td>${r.name || r.sku}</td>
         <td class="text-center">${cell(r.ozon, r.ozon_cnt)}</td>
         <td class="text-center">${cell(r.wb,   r.wb_cnt)}</td>
         <td class="text-center">${cell(r.ym,   r.ym_cnt)}</td>
       </tr>`;
+  if (treeOn()) {
+    // рейтинг узла — средний, взвешенный по числу оценок
+    const avg = (rows, mp) => {
+      let w = 0, sum = 0;
+      rows.forEach(r => { const c = +r[mp + '_cnt'] || 0; if (r[mp] != null && c) { w += c; sum += r[mp] * c; } });
+      return cell(w ? sum / w : null, w);
+    };
+    html += treeRows(articles.slice().sort((a, b) => a.sku.localeCompare(b.sku)), {
+      sku: r => r.sku, brand: r => r.brand, item: rtItem,
+      group: (lab, rows) => `<tr class="table-secondary"><td colspan="2"><strong>${esc(lab)}</strong> <span class="text-secondary small">(${rows.length} арт.)</span></td>
+        <td class="text-center">${avg(rows, 'ozon')}</td><td class="text-center">${avg(rows, 'wb')}</td><td class="text-center">${avg(rows, 'ym')}</td></tr>`,
+    });
+  } else {
+    for (const [grp, rows] of orderedGroups) {
+      html += `<tr class="table-secondary"><td colspan="5"><strong>${grp}</strong> <span class="text-secondary small">(${rows.length} арт.)</span></td></tr>`;
+      for (const r of rows) html += rtItem(r);
     }
   }
   html += '</tbody></table></div>';
@@ -6245,10 +6489,10 @@ function populateDynFilter(ratings) {
   const articles = (ratings.articles || []).slice().sort((a, b) => a.sku.localeCompare(b.sku));
   const grouped = {};
   articles.forEach(r => {
-    const g = articleGroup(r);
+    const g = treeOn() ? _treePath(r.sku, r.brand).slice(0, 2).join(' · ') : articleGroup(r);
     (grouped[g] = grouped[g] || []).push(r);
   });
-  GROUP_ORDER.filter(g => grouped[g]).forEach(g => {
+  (treeOn() ? Object.keys(grouped) : GROUP_ORDER.filter(g => grouped[g])).forEach(g => {
     const og = document.createElement('optgroup');
     og.label = g;
     grouped[g].forEach(r => {
@@ -6393,14 +6637,17 @@ function buildArtDD() {
     const sku = r.sku || '';
     if (!sku || seen.has(sku)) return;
     seen.add(sku);
-    const g = articleGroup({ supplierArticle: sku, brand: r.brand });
+    const g = treeOn() ? _treePath(sku, r.brand).slice(0, 2).join(' · ') : articleGroup({ supplierArticle: sku, brand: r.brand });
     (byGroup[g] = byGroup[g] || []).push({ sku, name: r.name || '' });
   });
   const sig = Object.keys(byGroup).sort().join('|') + ':' + seen.size;
   if (sig === _artDDBuilt) { updateArtBtn(); return; }   // список не изменился
   _artDDBuilt = sig;
 
-  const ordered = GROUP_ORDER.filter(g => byGroup[g]).map(g => [g, byGroup[g]]);
+  const ordered = (treeOn() ? Object.keys(byGroup).sort((a, b) => {
+      const ia = (TREE.order || []).indexOf(a.split(' · ')[0]), ib = (TREE.order || []).indexOf(b.split(' · ')[0]);
+      return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || a.localeCompare(b);
+    }) : GROUP_ORDER.filter(g => byGroup[g])).map(g => [g, byGroup[g]]);
   let html = `<div class="d-flex gap-2 mb-2">
       <button class="btn btn-sm btn-outline-light py-0 flex-fill" onclick="artDDAll(true)">Все</button>
       <button class="btn btn-sm btn-outline-secondary py-0 flex-fill" onclick="artDDAll(false)">Снять</button>
@@ -6925,10 +7172,9 @@ function renderDims() {
     (groups[g] = groups[g] || []).push(i);
   });
   const order = GROUP_ORDER.filter(g => groups[g]).concat(Object.keys(groups).filter(g => !GROUP_ORDER.includes(g)));
-  order.forEach(gname => {
-    const list = groups[gname];
-    html += `<tr class="table-secondary"><td colspan="6" style="padding:6px 12px"><strong>${esc(gname)}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
-    list.forEach(i => {
+  const dmGroup = (gname, list) => `<tr class="table-secondary"><td colspan="6" style="padding:6px 12px"><strong>${esc(gname)}</strong> <span class="text-secondary small">(${list.length} арт.)</span></td></tr>`;
+  const dmItem = i => {
+      let html = '';
       html += `<tr style="background:var(--t-row)">
         <td style="padding:5px 12px"><code style="color:var(--val-soft)">${esc(i.sku)}</code>
           <div class="small text-secondary" style="max-width:260px;overflow:hidden;text-overflow:ellipsis">${esc(i.name || '')}</div></td>
@@ -6936,8 +7182,16 @@ function renderDims() {
         <td class="text-center" style="background:rgba(16,185,129,.05);cursor:pointer" title="Клик — поправить замер" onclick="editDimActual('${esc(i.sku)}')">${i.actual ? `<div>${i.actual.l}×${i.actual.w}×${i.actual.h} см</div><div class="small text-secondary">${i.actual.litres != null ? i.actual.litres + ' л' : ''}${i.actual.weight_g ? ' · ' + (i.actual.weight_g >= 1000 ? (i.actual.weight_g/1000).toFixed(1) + ' кг' : i.actual.weight_g + ' г') : ''}</div>` : '<span class="text-secondary">— <i class="bi bi-pencil small"></i></span>'}</td>
         <td class="text-center">${i.spread_pct != null ? `<span class="${i.mismatch ? 'text-danger fw-bold' : 'text-secondary'}" title="${i.vs_actual ? 'отклонение от факта' : 'разброс между площадками'}">${i.spread_pct}%</span>` : '<span class="text-secondary">—</span>'}</td>
       </tr>`;
+      return html;
+  };
+  if (treeOn()) {
+    html += treeRows(items, { sku: i => i.sku, brand: i => i.group, group: dmGroup, item: dmItem });
+  } else {
+    order.forEach(gname => {
+      html += dmGroup(gname, groups[gname]);
+      groups[gname].forEach(i => { html += dmItem(i); });
     });
-  });
+  }
   html += '</tbody></table></div></div></div>';
   wrap.innerHTML = html;
 }

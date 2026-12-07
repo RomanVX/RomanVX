@@ -1096,3 +1096,14 @@ html.client-ui .mp-cab-card:hover { box-shadow: 0 12px 36px rgba(79, 70, 229, .3
 /* backwards, а не both: после анимации transform снова свободен для :hover */
 .anim-in { animation: ordRise .5s cubic-bezier(.22,.61,.36,1) var(--d, 0ms) backwards; }
 @media (prefers-reduced-motion: reduce) { .anim-in { animation: none; } }
+
+/* Дерево группировки (Технолюкс): принципал → бренд → вид → модель → артикулы */
+tr[hidden] { display: none !important; }
+tr.tree-h { cursor: pointer; }
+tr.tree-h:focus-visible { outline: 2px solid var(--focus, #4c8bf5); outline-offset: -2px; }
+.tree-arr { display: inline-block; width: 16px; font-size: .75rem; color: var(--muted); }
+tr.tree-l0 > td { background: var(--chip-bg) !important; color: var(--chip-ink); font-weight: 700 !important;
+                  border-top: 2px solid var(--sep-strong); font-size: 1.02em; }
+tr.tree-l1 > td { font-weight: 600 !important; }
+tr.tree-l2 > td { font-weight: 600 !important; background: var(--surface-2) !important; }
+tr.tree-l3 > td { font-weight: 500 !important; background: var(--t-sku-row) !important; }

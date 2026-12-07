@@ -708,6 +708,17 @@ def get_cabinet():
     return out
 
 
+@app.get("/api/group-tree")
+def get_group_tree():
+    """Дерево группировки отчётов (принципал → бренд → вид → модель) — только
+    в кабинете с принципалами; в остальных пусто, фронт группирует как раньше."""
+    from routers import agents
+    if not agents.enabled():
+        return {"paths": None}
+    import catalog_tree
+    return catalog_tree.build()
+
+
 @app.get("/api/keys/check")
 async def keys_check():
     """Проверка ключей кабинета (без раскрытия самих ключей): к каким разделам

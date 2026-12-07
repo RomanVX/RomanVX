@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="style.css?v=35" />
+  <link rel="stylesheet" href="style.css?v=36" />
 </head>
 <body>
 
@@ -71,7 +71,7 @@
         <a href="#" onclick="goNav('salesan','navAnalytics');return false">Заказы</a>
         <a href="#" id="navFinance" onclick="goNav('finance','navAnalytics');return false">Финансы</a>
         <a href="#" onclick="goNav('unit','navAnalytics');return false">Юнитка</a>
-        <a href="#" onclick="goNav('repricer','navAnalytics');return false">Репрайсер WB + Ozon</a>
+        <a href="#" id="navRepricer" hidden onclick="goNav('repricer','navAnalytics');return false">Репрайсер WB + Ozon</a>
       </div>
     </div>
     <div class="mp-menu-item" id="navWarehouse">
@@ -697,7 +697,7 @@
 
 <script src="vendor/bootstrap.bundle.min.js"></script>
 <script src="vendor/chart.umd.min.js"></script>
-<script src="app.js?v=299"></script>
+<script src="app.js?v=300"></script>
 <script src="static/repricer.js?v=3"></script>
 </body>
 </html>
