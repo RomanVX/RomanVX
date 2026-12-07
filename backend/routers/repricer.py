@@ -24,7 +24,19 @@ router = APIRouter(prefix="/api/repricer", tags=["repricer"])
 PARAMS = ("comm_pct", "acq_pct", "logist", "storage", "other", "advert", "price0", "cogs", "qty_m", "qty_f")
 
 
+# Репрайсер меняет цены в кабинетах площадок — только там, где это наше
+# решение. Технолюкс и Аврора — только чтение, у них раздел выключен.
+REPRICER_CABINETS = {"biomed"}
+
+
+def enabled() -> bool:
+    from config import CABINET
+    return CABINET in REPRICER_CABINETS
+
+
 def _owner(request: Request):
+    if not enabled():
+        raise HTTPException(404, "Репрайсер в этом кабинете выключен")
     import auth as _auth
     if (_auth._session_of(request) or {}).get("role") != "owner":
         raise HTTPException(403, "Только для владельца")
