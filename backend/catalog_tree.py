@@ -21,6 +21,9 @@ def model_key(art: str) -> str:
     a = (art or "").strip().lower()
     base = re.split(r"[/\\ ]", a, maxsplit=1)[0] or a
     base = re.sub(r"\(\d+\)", "", base)                        # dm-1(120) → dm-1 (ширина)
+    m = re.match(r"^(.+?)_(\d\d)$", base)                       # Ozon: 174513-13_37 — размер 37
+    if m and 15 <= int(m.group(2)) <= 50:
+        base = m.group(1)
     m = re.match(r"^([a-zа-яё]+)_", base)                       # butter_mob → butter
     if m:
         return m.group(1)
@@ -51,6 +54,33 @@ def _principals() -> tuple[dict, list]:
     return out, order
 
 
+def _fill_subjects(items: list, names: dict) -> list:
+    """У карточек Ozon вида товара нет — берём у артикула той же модели на WB,
+    иначе по названию («Валенки из войлока…» → Валенки)."""
+    by_model: dict = {}
+    by_brand: dict = {}
+    for art, _b, key, subj in items:
+        if subj:
+            c = by_model.setdefault((key, model_key(art)), {})
+            c[subj] = c.get(subj, 0) + 1
+            by_brand.setdefault(key, set()).add(subj)
+    out = []
+    for art, b, key, subj in items:
+        if not subj:
+            c = by_model.get((key, model_key(art)))
+            if c:
+                subj = max(c, key=c.get)
+            else:
+                name = names.get(art, "").lower()
+                for cand in sorted(by_brand.get(key, ()), key=len, reverse=True):
+                    low = cand.lower()
+                    if low[:max(4, len(low) - 2)] in name:
+                        subj = cand
+                        break
+        out.append((art, b, key, subj))
+    return out
+
+
 def build() -> dict:
     import catalog as _cat
     try:
@@ -63,6 +93,7 @@ def build() -> dict:
         nob = brand.lower() in _NO_BRAND
         items.append((art, "Без бренда" if nob else brand, "" if nob else brand.lower(),
                       (v.get("subject") or "").strip()))
+    items = _fill_subjects(items, {a: (v.get("name") or "") for a, v in _cat.CATALOG.items()})
     # бренды без учёта регистра (kuoma / KUOMA) — под самым частым написанием
     spell: dict = {}
     for _, b, key, _s in items:
