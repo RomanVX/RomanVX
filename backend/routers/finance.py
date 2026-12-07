@@ -1814,6 +1814,39 @@ async def _get_wb_unit_raw(
         if row["months"]:
             skus_out.append(row)
 
+    # артикулы с рекламой, но без продаж в месяце: раньше их расход молча
+    # уходил крупнейшему SKU (добор остатка ниже) — теперь своя строка
+    by_sku_row = {r["sku"]: r for r in skus_out}
+    for mk in month_keys:
+        tot = adv_spend_total.get(mk, 0.0)
+        if tot <= 0:
+            continue
+        for sku, sp in adv_sku_by_month.get(mk, {}).items():
+            row = by_sku_row.get(sku)
+            if row and mk in row["months"]:
+                continue
+            adv = advert_m.get(mk, 0.0) * sp / tot
+            if round(adv) == 0:
+                continue
+            adv_bonus = advbonus_m.get(mk, 0.0) * sp / tot
+            alloc_sum[mk]["advert"] += adv
+            alloc_sum[mk]["advert_bonus"] += adv_bonus
+            if row is None:
+                cat_info = _cat.lookup(sku)
+                row = by_sku_row[sku] = {
+                    "sku": sku, "name": names.get(sku) or cat_info.get("name", ""),
+                    "brand": cat_info.get("brand", ""),
+                    "nmId": nmids.get(sku) or (int(sku) if str(sku).isdigit() else None),
+                    "unitCost": unit_costs.get(sku, 0),
+                    "commNow": _wb_unit_data.get("comm_now", {}).get(sku), "months": {}}
+                skus_out.append(row)
+            row["months"][mk] = {
+                "qty": 0, "revenue": 0, "paid": 0, "commission": 0, "acquiring": 0,
+                "delivery": 0, "storage": 0, "acceptance": 0, "penalty": 0,
+                "advert": round(adv), "advert_bonus": round(adv_bonus), "deductions": 0,
+                "cogs": 0, "payout": -round(adv), "gross": -round(adv), "margin": 0,
+            }
+
     # добор остатка распределения крупнейшему SKU месяца (итог = P&L)
     for mk in month_keys:
         top = top_sku_by_month.get(mk)
@@ -3194,6 +3227,85 @@ async def get_ozon_pnl(
             "message": f"⏳ Отчёт Ozon собирается в фоне{prog} — страница обновится сама"}
 
 
+# ── Ozon: фактический расход рекламы по товарам (Performance API) ─────────────
+# В начислениях Ozon к товару привязана малая часть рекламы (оплата за клик
+# приходит одной суммой без SKU). Чтобы юнитка показывала фактическую рекламу
+# артикула, нераспределённый остаток делим по реальному расходу кампаний на
+# товар: «за клик» (статистика кампаний по SKU) + «за заказ» (отчёт заказов).
+# mk → {"ts": epoch, "closed": bool, "spend": {offer_id: ₽}}; kv `oz_adv_sku`.
+_oz_adv_sku: dict = {}
+_oz_adv_loaded = False
+_oz_adv_building = False
+_OZ_ADV_TTL = 6 * 3600
+
+
+def _oz_adv_month_closed(mk: str) -> bool:
+    m_end = (datetime.strptime(mk + "-01", "%Y-%m-%d") + timedelta(days=32)).replace(day=1)
+    return (datetime.utcnow() + timedelta(hours=3) - m_end).days >= 3
+
+
+async def _oz_adv_ensure_loaded() -> None:
+    global _oz_adv_loaded
+    if _oz_adv_loaded:
+        return
+    _oz_adv_loaded = True
+    import snapshot
+    d = await asyncio.to_thread(snapshot.load, "oz_adv_sku", None)
+    if isinstance(d, dict):
+        for mk, rec in d.items():
+            _oz_adv_sku.setdefault(mk, rec)
+
+
+def _oz_adv_need(mk: str) -> bool:
+    rec = _oz_adv_sku.get(mk)
+    if not rec:
+        return True
+    if rec.get("closed"):
+        return False
+    return _time.time() - float(rec.get("ts") or 0) > _OZ_ADV_TTL
+
+
+async def _build_oz_adv_bg(month_keys: list) -> None:
+    """Фон: помесячный расход рекламы по товарам из Ozon Performance."""
+    global _oz_adv_building
+    if _oz_adv_building:
+        return
+    _oz_adv_building = True
+    try:
+        import ozon_perf_client as pc
+        if not pc.configured():
+            return
+        import ozon_client as oz
+        import snapshot
+        from datetime import date as _date
+        from routers import promo_sku as _ps
+        skus = await oz._get_all_skus()
+        sku2off = {str(s["sku"]): s["offer_id"] for s in skus if s.get("sku")}
+        yesterday = (datetime.utcnow() + timedelta(hours=3)).date() - timedelta(days=1)
+        for mk in sorted(month_keys, reverse=True):          # свежие месяцы — первыми
+            if not _oz_adv_need(mk):
+                continue
+            d0 = _date(int(mk[:4]), int(mk[5:7]), 1)
+            d1 = min((d0 + timedelta(days=32)).replace(day=1) - timedelta(days=1), yesterday)
+            if d1 < d0:
+                continue
+            try:
+                ads = await _ps._ads(d0, d1, sku2off)
+            except Exception as e:
+                _log.warning("oz adv by sku %s: %s", mk, str(e)[:200])
+                continue
+            spend = {off: round(a["cpc"] + a["cpo"], 2) for off, a in ads.items()
+                     if a["cpc"] + a["cpo"] > 0}
+            _oz_adv_sku[mk] = {"ts": _time.time(), "closed": _oz_adv_month_closed(mk),
+                               "spend": spend}
+            await asyncio.to_thread(snapshot.save, "oz_adv_sku", dict(_oz_adv_sku))
+            _log.info("oz adv by sku %s: %d товаров, %.0f ₽", mk, len(spend), sum(spend.values()))
+    except Exception as e:
+        _log.warning("oz adv by sku build failed: %s", e)
+    finally:
+        _oz_adv_building = False
+
+
 @router.get("/ozon/unit")
 async def get_ozon_unit(
     months: int = Query(default=6, ge=1, le=12),
@@ -3254,7 +3366,12 @@ async def get_ozon_unit(
     import catalog as _cat
     oz_ids = {art: oid for oid, art in _cat.OZON_ID_TO_ART.items()}
 
-    all_skus = sorted({s for mk in month_keys for s in direct[mk]})
+    # фактический расход рекламы по товарам (Performance) — сборка в фоне
+    await _oz_adv_ensure_loaded()
+    if not _oz_adv_building and any(_oz_adv_need(mk) for mk in month_keys):
+        _spawn(_build_oz_adv_bg(list(month_keys)), light=True)
+    adv_precise: list[str] = []
+
     rows_by_sku: dict[str, dict] = {}
     for mk in month_keys:
         t = totals_cols[mk]
@@ -3263,14 +3380,45 @@ async def get_ozon_unit(
         rev_base = sum(rev_direct.values())
         top_sku = max(rev_direct, key=rev_direct.get, default=None)
 
-        # распределение недоатрибуцированного остатка каждой колонки по доле выручки
         alloc: dict[str, dict[str, float]] = {s: dict(c) for s, c in d.items()}
+
+        # реклама: нераспределённый остаток — по фактическому расходу кампаний
+        # на товар (за вычетом уже привязанной в начислениях); товары с
+        # рекламой без продаж в месяце тоже получают строку
+        perf = (_oz_adv_sku.get(mk) or {}).get("spend") or {}
+        adv_done = False
+        if perf:
+            up = {s.upper(): s for s in alloc}
+            w: dict[str, float] = {}
+            for off, sp in perf.items():
+                key = up.get(str(off).upper()) or up.get(str(_cat.canon(off)).upper()) \
+                      or str(off).strip().upper()
+                w[key] = w.get(key, 0.0) + float(sp or 0)
+            for key in w:
+                alloc.setdefault(key, {})
+            w = {s: max(v - alloc[s].get("advert", 0.0), 0.0) for s, v in w.items()}
+            W = sum(w.values())
+            residual = t["advert"] - sum(c.get("advert", 0.0) for c in alloc.values())
+            if W > 0 and residual > 0.5:
+                part = min(residual, W)
+                for s, v in w.items():
+                    alloc[s]["advert"] = alloc[s].get("advert", 0.0) + part * v / W
+                rest = residual - part            # прочая реклама (отзывы, бренд) — по выручке
+                if rest > 0.5 and rev_base > 0:
+                    for s in alloc:
+                        alloc[s]["advert"] = alloc[s].get("advert", 0.0) + rest * rev_direct.get(s, 0.0) / rev_base
+                adv_done = True
+                adv_precise.append(mk)
+
+        # распределение недоатрибуцированного остатка каждой колонки по доле выручки
         for col in ("revenue",) + COST_COLS:
-            residual = t[col] - sum(c.get(col, 0.0) for c in d.values())
+            if col == "advert" and adv_done:
+                continue
+            residual = t[col] - sum(c.get(col, 0.0) for c in alloc.values())
             if abs(residual) < 0.5 or rev_base <= 0:
                 continue
             for s in alloc:
-                alloc[s][col] = alloc[s].get(col, 0.0) + residual * rev_direct[s] / rev_base
+                alloc[s][col] = alloc[s].get(col, 0.0) + residual * rev_direct.get(s, 0.0) / rev_base
 
         # себестоимость: цена × шт, остаток к официальному COGS — топ-SKU
         for s, c in alloc.items():
@@ -3298,7 +3446,7 @@ async def get_ozon_unit(
                 cell[k] += round(t[k]) - rounded_sum.get(k, 0)
 
         # производные значения ячеек
-        for s in list(d.keys()):
+        for s in list(alloc.keys()):
             cell = rows_by_sku[s]["months"].get(mk)
             if not cell:
                 continue
@@ -3345,6 +3493,8 @@ async def get_ozon_unit(
         "totals": totals_out,
         "months_pending": pending,
         "building": _oz_pnl_building,
+        "advert_precise_months": adv_precise,
+        "advert_building": _oz_adv_building,
         "fetched_at": (_oz_pnl_cache or {}).get("fetched_at", ""),
     }
 

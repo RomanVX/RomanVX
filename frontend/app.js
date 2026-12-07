@@ -2927,6 +2927,29 @@ let _unitData = null;
 let _unitMetric = 'gross';
 let _unitMp = 'WB';                            // WB | OZON
 const _unitDataByMp = {};                      // кэш ответов по площадке
+// доп. колонки юнитки: остатки, дни до OOS, статус рекламы Ozon
+const _unitExtras = {};                        // mp → ответ /api/finance/unit_extras
+const _unitExtrasLoading = {};
+async function _unitLoadExtras(mp) {
+  if (mp === 'YM' || _unitExtrasLoading[mp]) return;
+  const have = _unitExtras[mp];
+  if (have && Date.now() - (have._at || 0) < (have.building ? 25000 : 10 * 60 * 1000)) return;
+  _unitExtrasLoading[mp] = true;
+  try {
+    const d = await fetchJSON(`/api/finance/unit_extras?mp=${mp === 'OZON' ? 'OZON' : 'WB'}`, 60000);
+    d._at = Date.now();
+    _unitExtras[mp] = d;
+    if (d.building) setTimeout(() => { if (_unitExtras[mp]) _unitExtras[mp]._at = 0; _unitLoadExtras(mp); }, 30000);
+    if (currentTab === 'unit' && _unitMp === mp && _unitMode === 'month') renderUnitTable();
+  } catch (e) { /* доп. колонки не критичны */ }
+  finally { _unitExtrasLoading[mp] = false; }
+}
+function _unitExtraOf(r, kind) {
+  const ex = _unitExtras[_unitMp];
+  const m = ex && ex[kind];
+  if (!m || !r || !r.sku) return null;
+  return m[String(r.sku).toUpperCase()] || null;
+}
 
 function setUnitMp(mp) {
   if (_unitMp === mp) return;
@@ -3315,14 +3338,17 @@ function renderUnitMonth() {
     ['nm',         isOz ? 'SKU Ozon' : isYm ? 'SKU' : 'Артикул WB'],
     ['name',       'Название'],
     ['unitCost',   'Себес. ед.'],
+    ...(isYm ? [] : [['stock', 'Остаток FBO+FBS'], ['oos', 'Дней до OOS']]),
     ['qty',        'Шт'],
     ['revenue',    'Выкупы, ₽'],
     ['cogs',       'Себес., ₽'],
-    ['delivery',   (isOz || isYm) ? 'Доставка' : 'Логистика'],
+    ['delivery',   isYm ? 'Доставка' : 'Логистика FBO+FBS'],
     ['storage',    isOz ? 'Услуги FBO' : 'Хранение'],
     ['commission', isOz ? 'Комиссия Ozon' : isYm ? 'Комиссия ЯМ' : 'Комиссия WB'],
     ['acquiring',  'Эквайринг'],
     ['advert',     'Продвижение'],
+    ['drr',        'ДРР %'],
+    ...(isOz ? [['ads', 'Реклама Ozon']] : []),
     ['other',      'Удерж./проч.'],
     ['tax',        _unitTax > 0 ? `Налог ${_unitTax}% с приб.` : 'Налог (—)'],
     ['profit',     'Прибыль/убыток'],
@@ -3346,6 +3372,53 @@ function renderUnitMonth() {
     if (key === 'unitCost') {
       const v = r?.unitCost;
       return `<td class="text-end" style="padding:5px 10px;background:rgba(201,168,76,.05)">${v ? fmtRub(v) : '—'}</td>`;
+    }
+    if (key === 'stock') {
+      if (!r) {
+        const v = d && d.__stock;
+        return `<td class="text-end" style="padding:5px 10px">${v ? fmt(v) : '<span class="text-muted small">—</span>'}</td>`;
+      }
+      const x = _unitExtraOf(r, 'stocks');
+      if (!x) return `<td class="text-end" style="padding:5px 10px"><span class="text-muted small" title="${_unitExtras[_unitMp] ? 'Нет остатка на складах (или артикул не найден в остатках)' : 'Загружаем остатки…'}">${_unitExtras[_unitMp] ? '—' : '…'}</span></td>`;
+      return `<td class="text-end" style="padding:5px 10px" title="FBO ${fmt(x.fbo || 0)} · FBS ${fmt(x.fbs || 0)}">${fmt(x.total || 0)}
+        <div class="small text-secondary" style="line-height:1">${fmt(x.fbo || 0)} / ${fmt(x.fbs || 0)}</div></td>`;
+    }
+    if (key === 'oos') {
+      if (!r) return `<td></td>`;
+      const x = _unitExtraOf(r, 'stocks');
+      const vd = (_unitExtras[_unitMp] || {}).vel_days || 14;
+      if (!x || !x.per_day) {
+        const t = x && x.total ? 'нет заказов' : '—';
+        return `<td class="text-end" style="padding:5px 10px"><span class="text-muted small">${t}</span></td>`;
+      }
+      const dd = x.days ?? 0;
+      const clr = dd <= 14 ? 'var(--neg)' : dd <= 30 ? 'var(--warn-c)' : 'var(--pos)';
+      return `<td class="text-end" style="padding:5px 10px" title="Заказов в день: ${x.per_day} (среднее за ${vd} дн.)"><span style="color:${clr};font-weight:600">${dd > 365 ? '365+' : fmt(dd)}</span></td>`;
+    }
+    if (key === 'ads') {
+      if (!r) return `<td></td>`;
+      const ex = _unitExtras.OZON;
+      if (!ex) return `<td class="small text-muted" style="padding:5px 10px">…</td>`;
+      if (!ex.ads) return `<td class="small text-muted" style="padding:5px 10px" title="${esc((ex.warnings || []).join('; '))}">нет данных</td>`;
+      const a = _unitExtraOf(r, 'ads');
+      const st = a ? a.status : 'red';
+      const dot = { green: '#22c55e', yellow: '#eab308', red: '#ef4444' }[st];
+      const label = { green: 'идёт', yellow: 'на стопе', red: 'нет' }[st];
+      const camps = a ? a.campaigns : [];
+      const first = camps[0];
+      const tip = camps.map(c => `${c.title} — ${c.state} (${c.type})`).join('\n') || 'Товар не участвует ни в одной кампании';
+      return `<td style="padding:5px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${esc(tip)}">
+        <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${dot};margin-right:5px"></span><span class="small">${label}</span>
+        ${first ? `<div class="small text-secondary" style="overflow:hidden;text-overflow:ellipsis">${esc(first.title)}${camps.length > 1 ? ` +${camps.length - 1}` : ''}</div>` : ''}</td>`;
+    }
+    if (key === 'drr') {
+      if (!d) return `<td class="text-end" style="padding:5px 10px"><span class="text-muted small">—</span></td>`;
+      const adv = Math.abs(d.advert || 0), rev = d.revenue || 0;
+      if (!adv) return `<td class="text-end" style="padding:5px 10px"><span class="text-muted small">—</span></td>`;
+      if (rev <= 0) return `<td class="text-end" style="padding:5px 10px" title="Реклама без выкупов в периоде"><span style="color:var(--neg);font-weight:600">∞</span></td>`;
+      const v = adv / rev * 100;
+      const clr = v > 20 ? 'var(--neg)' : v > 10 ? 'var(--warn-c)' : 'var(--ink)';
+      return `<td class="text-end" style="padding:5px 10px"><span style="color:${clr};font-weight:600">${v.toFixed(1)}%</span></td>`;
     }
     if (!d) return `<td class="text-end" style="padding:5px 10px"><span class="text-muted small">—</span></td>`;
     const v = d[key];
@@ -3375,19 +3448,22 @@ function renderUnitMonth() {
   const groupMap = {};
   skus.forEach(r => {
     const c = derive(_unitCellSum(r.months, selMonths));
-    if (!c || (!c.revenue && !c.qty)) return;
+    if (!c || (!c.revenue && !c.qty && !c.advert)) return;
     const g = articleGroup({ supplierArticle: r.sku, brand: r.brand });
     (groupMap[g] = groupMap[g] || []).push({ r, c });
   });
   Object.values(groupMap).forEach(list => list.sort((a, b) => (b.c.revenue || 0) - (a.c.revenue || 0)));
   const orderedGroups = GROUP_ORDER.filter(g => groupMap[g]).map(g => [g, groupMap[g]]);
 
+  _unitLoadExtras(_unitMp);
   let html = `<div class="table-responsive"><table class="table table-sm align-middle mb-0 text-nowrap" style="font-size:0.83rem">`;
   html += `<thead><tr>` + COLS.map(([k, label], i) =>
     `<th class="${i > 1 ? 'text-end' : ''}" style="${i > 2 ? 'border-left:1px solid var(--sep);' : ''}min-width:${k === 'name' ? '280' : k === 'nm' ? '110' : '96'}px">${label}</th>`).join('') + `</tr></thead><tbody>`;
 
   // ИТОГО (сходится со вкладкой Финансы)
   const T = derive(totalsCell);
+  const _stockOf = r => (_unitExtraOf(r, 'stocks') || {}).total || 0;
+  if (T) T.__stock = Object.values(groupMap).flat().reduce((s, x) => s + _stockOf(x.r), 0);
   html += `<tr style="background:var(--fin-total);border-bottom:2px solid var(--pos-strong);font-weight:700">
     <td style="padding:6px 10px;color:var(--val)" colspan="2">ИТОГО ${isOz ? 'Ozon' : isYm ? 'ЯМ' : 'WB'}</td>
     <td></td>${COLS.slice(3).map(([k]) => cell(k, T, null)).join('')}</tr>`;
@@ -3397,7 +3473,7 @@ function renderUnitMonth() {
       Object.keys(c).forEach(k => { if (typeof c[k] === 'number') acc[k] = (acc[k] || 0) + c[k]; });
       return acc;
     }, {}));
-    if (G) { G.roi = G.cogs > 0 ? Math.round(G.profit / G.cogs * 100) : null; }
+    if (G) { G.roi = G.cogs > 0 ? Math.round(G.profit / G.cogs * 100) : null; G.__stock = list.reduce((s, x) => s + _stockOf(x.r), 0); }
     return `<tr style="background:var(--surface-3);font-weight:600">
       <td colspan="3" style="padding:6px 10px;color:var(--val)">${esc(gname)} <span class="text-secondary small">(${list.length} арт.)</span></td>
       ${COLS.slice(3).map(([k]) => cell(k, G, null)).join('')}</tr>`;
@@ -3430,7 +3506,9 @@ function renderUnitMonth() {
   const advNote = isYm
     ? 'Все статьи — из «Отчёта по стоимости услуг» YM (построчно по SKU); услуги без SKU (буст показов, поставки) — по доле выручки'
     : isOz
-    ? 'Все статьи — из детализации начислений Ozon; начисления без привязки к товару (промо, размещение FBO) — по доле выручки'
+    ? ((_unitMonth !== 'ALL' && preciseMks.includes(_unitMonth))
+        ? 'Продвижение — фактический расход кампаний на товар (Ozon Performance: за клик + за заказ), итог месяца = начисления; прочие статьи без привязки к товару — по доле выручки'
+        : 'Продвижение — по доле выручки' + (_unitData.advert_building ? ' (фактический расход по товарам собирается из Ozon Performance в фоне)' : '') + '; прочие статьи — из детализации начислений Ozon')
     : ((_unitMonth !== 'ALL' && preciseMks.includes(_unitMonth))
         ? 'Продвижение — точная раскладка по артикулам из статистики кампаний WB (fullstats)'
         : 'Продвижение — по доле выручки' + (_unitData.advert_building ? ' (точная раскладка по кампаниям собирается в фоне, ~5-10 мин)' : ''));
@@ -3445,6 +3523,11 @@ function renderUnitMonth() {
       }, 30000);
     }
   }
+  const ex = _unitExtras[_unitMp];
+  if (!isYm) html += `<div class="text-secondary small mt-2">Остаток — сейчас, свободный (FBO / FBS под цифрой); дни до OOS = остаток / заказы в день за ${(ex && ex.vel_days) || 14} дн.` +
+    (isOz ? ' Реклама Ozon: 🟢 товар в работающей кампании, 🟡 только в остановленных/выключенных, 🔴 ни в одной; наведите — все кампании.' : '') +
+    (ex && ex.built_at ? ` Обновлено ${new Date(ex.built_at).toLocaleString('ru-RU')}.` : ' Загружаем…') +
+    (ex && (ex.warnings || []).length ? ` <span class="text-warning">${esc(ex.warnings.join('; '))}</span>` : '') + `</div>`;
   const taxNote = _unitTax > 0 ? `налог — ${_unitTax}% с прибыли (доходы−расходы)` : 'налог не задан (введите % сверху)';
   html += `<div class="text-secondary small mt-2">${advNote}; ${(isOz || isYm) ? '' : 'удержания — по доле выручки; '}${taxNote}; ROI = прибыль / себестоимость.` +
           (_unitData.detail_upto ? ` Отчёт реализации — по ${_unitData.detail_upto}.` : '') + `</div>`;

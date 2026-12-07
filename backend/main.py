@@ -514,6 +514,8 @@ from routers import landing as _landing
 app.include_router(_landing.router)
 from routers import agents as _agents_r
 app.include_router(_agents_r.router)
+from routers import unit_extras as _unit_extras_r
+app.include_router(_unit_extras_r.router)
 
 import auth as _auth
 app.include_router(_auth.router)
