@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Набор «Ночная сказка» — Амаретто + Кокос</title>
+<meta name="description" content="Подарочный набор Satisfucktion «Ночная сказка»: съедобный гель со вкусом амаретто и гибридный лубрикант с кокосом. Доставка СДЭК и Ozon по всей России. 18+">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/static/site.css?v=1">
+<link rel="preload" as="image" href="/static/img/1_m.webp">
+</head>
+<body>
+
+<div id="gate" class="gate" hidden>
+  <div class="gate-box">
+    <div class="gate-age">18+</div>
+    <p>Сайт содержит товары для взрослых.<br>Вам исполнилось 18 лет?</p>
+    <div class="gate-btns">
+      <button class="btn" onclick="gateYes()">Да, мне есть 18</button>
+      <a class="btn ghost" href="https://ya.ru">Нет</a>
+    </div>
+  </div>
+</div>
+
+<header class="hero">
+  <div class="wrap hero-in">
+    <div class="hero-text">
+      <div class="kicker">NochnajaSkazka × Satisfucktion</div>
+      <h1>Набор<br><em>«Ночная сказка»</em></h1>
+      <p class="lead">Два геля для двоих в фирменной косметичке: съедобный — со вкусом <b>амаретто</b>, гибридный — с <b>кокосом и алоэ</b>.</p>
+      <div class="price-row">
+        <span class="price" id="priceTop">—</span>
+        <span class="price-note">за набор 2 × 100 мл</span>
+      </div>
+      <a href="#order" class="btn big">Заказать</a>
+      <div class="hero-meta">Доставка СДЭК и Ozon по всей России · упаковка без надписей</div>
+    </div>
+    <div class="hero-img"><img src="/static/img/1_m.webp" srcset="/static/img/1_m.webp 516w, /static/img/1.webp 900w" sizes="(max-width: 800px) 90vw, 440px" alt="Набор лубрикантов «Ночная сказка»" width="516" height="688"></div>
+  </div>
+</header>
+
+<section class="quote">
+  <div class="wrap">
+    <blockquote>«8 лет я мечтала о своём лубриканте со вкусом ликёра амаретто, с которым у меня связаны самые личные воспоминания»</blockquote>
+    <div class="quote-by">— Ночная сказка</div>
+  </div>
+</section>
+
+<section class="wrap products">
+  <h2>Что в наборе</h2>
+  <div class="cards">
+    <article class="card">
+      <img src="/static/img/2_m.webp" alt="Amaretto Lube" loading="lazy" width="516" height="688">
+      <h3>Amaretto Lube <span>100 мл</span></h3>
+      <p>Съедобный гель «для двоих». Густая шелковистая текстура растекается по коже и не оставляет липкости. Бетаин и молочная кислота увлажняют, D-пантенол восстанавливает кожу. Без силикона, легко смывается водой.</p>
+    </article>
+    <article class="card">
+      <img src="/static/img/3_m.webp" alt="Hybrid Lube" loading="lazy" width="516" height="688">
+      <h3>Hybrid Lube <span>100 мл</span></h3>
+      <p>Гибридный гель-крем: водная основа и растительные масла — длительное скольжение и интенсивное увлажнение. Кокосовое масло смягчает, экстракт алоэ успокаивает, ментол даёт лёгкое охлаждение.</p>
+    </article>
+  </div>
+</section>
+
+<section class="gallery">
+  <div class="wrap">
+    <div class="strip" id="strip"></div>
+  </div>
+</section>
+
+<section class="wrap facts">
+  <div class="fact"><b>Без силикона</b><span>легко смываются водой</span></div>
+  <div class="fact"><b>Сделано в России</b><span>декларация ЕАЭС, СГР</span></div>
+  <div class="fact"><b>3 года</b><span>срок годности</span></div>
+  <div class="fact"><b>Анонимно</b><span>посылка без надписей</span></div>
+</section>
+
+<section class="wrap reviews">
+  <h2>Что пишут покупатели</h2>
+  <p class="muted small">Отзывы о наборе с Wildberries</p>
+  <div class="rev-grid">
+    <figure><blockquote>Аромат и вкус просто потрясающие, ничего подобного раньше не пробовала.</blockquote><figcaption>★★★★★</figcaption></figure>
+    <figure><blockquote>Длительное скольжение, текстура, аромат — всё роскошно.</blockquote><figcaption>★★★★★</figcaption></figure>
+    <figure><blockquote>У меня очень чувствительная кожа, подобрать лубрикант, чтобы не щипался, тяжело — но тут никаких неприятных ощущений.</blockquote><figcaption>★★★★★</figcaption></figure>
+  </div>
+</section>
+
+<section class="order" id="order">
+  <div class="wrap order-in">
+    <h2>Оформить заказ</h2>
+    <div id="soldout" class="note" hidden>Сейчас все наборы разобраны. Оставьте телефон — сообщим, когда появятся.</div>
+    <form id="orderForm" class="form" novalidate>
+      <div class="row qty-row">
+        <label>Количество наборов</label>
+        <div class="qty">
+          <button type="button" onclick="qty(-1)" aria-label="меньше">−</button>
+          <input id="qty" name="qty" value="1" inputmode="numeric" readonly>
+          <button type="button" onclick="qty(1)" aria-label="больше">+</button>
+        </div>
+        <div class="sum">Товары: <b id="sumGoods">—</b></div>
+      </div>
+
+      <div class="grid2">
+        <div><label for="name">Имя и фамилия получателя</label><input id="name" name="name" autocomplete="name" required maxlength="80"></div>
+        <div><label for="phone">Телефон</label><input id="phone" name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000-00-00" required maxlength="20"></div>
+        <div><label for="email">E-mail для чека</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="80"></div>
+      </div>
+
+      <label>Доставка</label>
+      <div class="ship" id="shipOpts">
+        <label class="ship-opt"><input type="radio" name="service" value="cdek" checked> <b>СДЭК</b> — пункт выдачи или постамат</label>
+        <label class="ship-opt"><input type="radio" name="service" value="ozon"> <b>Ozon</b> — пункт выдачи Ozon</label>
+      </div>
+      <div class="grid2">
+        <div class="city-box">
+          <label for="city">Город</label>
+          <input id="city" autocomplete="off" placeholder="Начните вводить город" maxlength="60">
+          <div id="cityList" class="dropdown" hidden></div>
+        </div>
+        <div>
+          <label for="pvz">Пункт выдачи</label>
+          <select id="pvz" disabled><option value="">Сначала выберите город</option></select>
+        </div>
+      </div>
+      <div id="pvzInfo" class="muted small"></div>
+
+      <div class="total">
+        <div>Доставка: <b id="sumShip">—</b> <span id="shipDays" class="muted small"></span></div>
+        <div class="total-big">Итого: <b id="sumTotal">—</b></div>
+      </div>
+
+      <label class="check"><input type="checkbox" id="agree" required> Я принимаю <a href="/oferta" target="_blank">условия оферты</a> и даю <a href="/privacy" target="_blank">согласие на обработку персональных данных</a></label>
+      <label class="check"><input type="checkbox" id="adult" required> Мне исполнилось 18 лет</label>
+      <input type="text" name="website" id="website" class="hp" tabindex="-1" autocomplete="off">
+
+      <button type="submit" class="btn big full" id="payBtn">Перейти к оплате</button>
+      <div id="formErr" class="err" role="alert"></div>
+    </form>
+  </div>
+</section>
+
+<section class="wrap faq">
+  <h2>Вопросы</h2>
+  <details><summary>Как упакован заказ?</summary><p>Набор лежит в фирменной косметичке, а отправляем его в непрозрачной упаковке без надписей и логотипов — по виду посылки нельзя понять, что внутри.</p></details>
+  <details><summary>Когда отправите?</summary><p>Заказы отправляем в течение 1–3 рабочих дней после оплаты. Трек-номер придёт по SMS и на e-mail, срок доставки до пункта выдачи — по тарифу службы доставки.</p></details>
+  <details><summary>Можно ли вернуть набор?</summary><p>Средства интимной гигиены надлежащего качества обмену и возврату не подлежат (Постановление Правительства РФ № 2463). Если пришёл не тот товар или упаковка повреждена — напишите нам, заменим.</p></details>
+</section>
+
+<footer class="foot">
+  <div class="wrap">
+    <div>Продавец: <span id="sellerName">ООО «Биомед-Нутришн»</span>, <span id="sellerReq">ИНН —, ОГРН —</span></div>
+    <div><a href="/oferta">Публичная оферта</a> · <a href="/privacy">Политика обработки персональных данных</a> · <span id="contacts"></span></div>
+    <div class="muted small">Товар для взрослых 18+. Перед применением ознакомьтесь с составом.</div>
+  </div>
+</footer>
+
+<script src="/static/site.js?v=1"></script>
+</body>
+</html>

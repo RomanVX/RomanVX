@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Сборка — Ночная сказка</title>
+<link rel="stylesheet" href="/static/ops.css?v=1">
+</head>
+<body>
+<header>
+  <b>Сборка «Ночная сказка»</b>
+  <span id="sum" class="muted"></span>
+  <label class="packer">Сборщик <input id="packer" maxlength="40" placeholder="имя"></label>
+</header>
+
+<section class="scan">
+  <div class="scan-row">
+    <input id="orderIn" placeholder="Номер заказа NS-… (скан или ввод) и Enter" autocomplete="off">
+    <span id="orderInfo"></span>
+  </div>
+  <div id="packBox" hidden>
+    <div class="expect" id="expect"></div>
+    <input id="codeIn" placeholder="Сканируйте штрихкоды вложений" autocomplete="off">
+    <div id="scanned"></div>
+    <div class="btns">
+      <button id="packBtn" disabled>Собран ✓</button>
+      <button class="ghost" onclick="resetPack()">Сбросить</button>
+    </div>
+    <div id="packErr" class="err"></div>
+  </div>
+</section>
+
+<nav class="tabs">
+  <button data-st="paid" class="on">К сборке</button>
+  <button data-st="packed">Собраны</button>
+  <button data-st="shipped">Отправлены</button>
+  <button data-st="new">Ждут оплату</button>
+  <button data-st="expired">Не оплачены</button>
+</nav>
+
+<div class="actions" id="actions"></div>
+<div id="msg" class="msg"></div>
+<table>
+  <thead><tr><th><input type="checkbox" id="all"></th><th>Заказ</th><th>Шт</th><th>Получатель</th><th>Телефон</th>
+    <th>Доставка</th><th>Трек</th><th>Оплачен</th><th>Сборщик</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script src="/static/ops.js?v=1"></script>
+</body>
+</html>

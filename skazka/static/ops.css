@@ -1,0 +1,38 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1d1d1f; background: #f6f6f4; }
+header { display: flex; gap: 18px; align-items: center; padding: 12px 18px; background: #2b1212; color: #fff; flex-wrap: wrap; }
+header .muted { color: #d9c3b8; }
+.packer { margin-left: auto; }
+.packer input { width: 140px; }
+.muted { color: #777; }
+input { font: inherit; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; }
+button { font: inherit; padding: 8px 14px; border: 0; border-radius: 6px; background: #b3202c; color: #fff; cursor: pointer; }
+button.ghost { background: #fff; color: #333; border: 1px solid #ccc; }
+button:disabled { opacity: .45; cursor: default; }
+.scan { background: #fff; margin: 14px 18px; padding: 14px; border-radius: 10px; border: 1px solid #e3e3e0; }
+.scan-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+#orderIn, #codeIn { width: 380px; max-width: 100%; font-size: 18px; }
+#orderInfo { font-size: 17px; }
+#packBox { margin-top: 12px; }
+.expect { margin-bottom: 8px; }
+.expect span, #scanned span { display: inline-block; margin: 2px 6px 2px 0; padding: 3px 8px; border-radius: 5px; background: #eee; font-family: monospace; }
+#scanned span.ok { background: #d6f2d8; }
+#scanned span.bad { background: #ffd2cc; }
+.btns { margin-top: 10px; display: flex; gap: 10px; }
+.err { color: #c0281b; margin-top: 8px; font-weight: 600; }
+.tabs { margin: 0 18px; display: flex; gap: 4px; }
+.tabs button { background: #e7e5e0; color: #333; border-radius: 6px 6px 0 0; }
+.tabs button.on { background: #fff; font-weight: 600; }
+.actions { margin: 0 18px; padding: 10px; background: #fff; display: flex; gap: 10px; flex-wrap: wrap; }
+.msg { margin: 0 18px; padding: 0 10px; background: #fff; white-space: pre-wrap; color: #555; }
+table { margin: 0 18px 30px; width: calc(100% - 36px); border-collapse: collapse; background: #fff; }
+th, td { padding: 7px 9px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+th { background: #fafaf8; font-weight: 600; font-size: 13px; color: #555; position: sticky; top: 0; }
+td.err { color: #c0281b; font-weight: 400; }
+.login { display: flex; justify-content: center; padding-top: 15vh; }
+.login form { background: #fff; padding: 28px; border-radius: 12px; display: grid; gap: 12px; width: 320px; }
+.login h1 { font-size: 20px; margin: 0; }
+@media print {
+  header, .scan, .tabs, .actions, .msg, th:first-child, td:first-child { display: none; }
+  table { margin: 0; width: 100%; }
+}
