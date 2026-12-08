@@ -60,7 +60,6 @@ async function loadCabinetInfo() {
   // имя кабинета в шапке и на карточке выбора
   const brand = document.getElementById('cabBrandName');
   if (brand) brand.textContent = `${_cab.name} — аналитика`;
-  if (_cab.name) document.title = `${_cab.name} — аналитика`;   // имя кабинета во вкладке браузера
   const acc = document.getElementById('accCabName');
   if (acc) acc.innerHTML = `${esc(_cab.name)} <i class="bi bi-chevron-down small"></i>`;
   const cabName = document.getElementById('cabCurrentName');
