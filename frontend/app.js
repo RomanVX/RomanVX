@@ -2338,32 +2338,42 @@ async function loadFinRecon(mp) {
 }
 
 // Технолюкс: фильтр как в заказах — принципал (все его бренды) или отдельный бренд.
-// Значения: «P:имя» — принципал / свои бренды, «B:бренд» — один бренд.
+// Значения: «OWN» — все свои бренды (всё, что не принципалов), «ALLP» — все
+// принципалы, «P:имя» — один принципал, «B:бренд» — один бренд.
+const _NO_PRINC = 'Без принципала';
+function _finOwnName() { return (_cab && _cab.name) || 'Свои бренды'; }
+function _finIsOwn(princ) { return princ === _finOwnName() || princ === 'Свои бренды' || princ === _NO_PRINC; }
 function _finTreeOptions(sel) {
-  const own = (_cab && _cab.name) || '';
-  const by = {};   // принципал → набор брендов
-  Object.values(TREE.paths || {}).forEach(p => { (by[p[0]] = by[p[0]] || new Set()).add(p[1]); });
-  const order = (TREE.order || []).filter(n => by[n]).concat(Object.keys(by).filter(n => !(TREE.order || []).includes(n)));
-  const lab = n => n === own || n === 'Свои бренды' ? `Свои бренды (${n})` : n;
-  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
-  let html = '<option value="">Все бренды</option><optgroup label="Принципалы и свои бренды">'
-    + order.map(n => opt('P:' + n, lab(n))).join('') + '</optgroup>';
-  order.forEach(n => {
-    const bs = [...by[n]].sort((a, b) => a.localeCompare(b, 'ru'));
-    if (bs.length > 1 || bs[0] !== n) html += `<optgroup label="${esc(lab(n))}">` + bs.map(b => opt('B:' + b, b)).join('') + '</optgroup>';
+  const by = {};   // принципал (свои и «без принципала» — вместе) → набор брендов
+  Object.values(TREE.paths || {}).forEach(p => {
+    const k = _finIsOwn(p[0]) ? 'OWN' : p[0];
+    (by[k] = by[k] || new Set()).add(p[1]);
   });
+  const princ = (TREE.order || []).filter(n => by[n]).concat(Object.keys(by).filter(n => n !== 'OWN' && !(TREE.order || []).includes(n)));
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  const brands = (k, label) => by[k] ? `<optgroup label="${esc(label)}">`
+    + [...by[k]].sort((x, y) => x.localeCompare(y, 'ru')).map(b => opt('B:' + b, b)).join('') + '</optgroup>' : '';
+  let html = '<option value="">Все бренды</option><optgroup label="Итоги">'
+    + (by.OWN ? opt('OWN', 'Свои бренды — всего') : '')
+    + (princ.length ? opt('ALLP', 'Все принципалы — всего') : '') + '</optgroup>';
+  if (princ.length) html += '<optgroup label="Принципалы">' + princ.map(n => opt('P:' + n, n)).join('') + '</optgroup>';
+  html += brands('OWN', 'Свои бренды');
+  princ.forEach(n => { if (by[n].size > 1 || [...by[n]][0] !== n) html += brands(n, n); });
   sel.innerHTML = html;
   sel.value = _finBrand;
 }
 function _finMatch(sku, brand, f) {
-  if (f.startsWith('P:') && treeOn()) return _treePath(sku, brand)[0] === f.slice(2);
-  if (f.startsWith('B:') && treeOn()) return String(_treePath(sku, brand)[1]).toLowerCase() === f.slice(2).toLowerCase();
-  return articleGroup({ sku, brand }) === f;
+  if (!treeOn() || !/^(OWN$|ALLP$|[PB]:)/.test(f)) return articleGroup({ sku, brand }) === f;
+  const p = _treePath(sku, brand);
+  if (f === 'OWN') return _finIsOwn(p[0]);
+  if (f === 'ALLP') return !_finIsOwn(p[0]);
+  if (f.startsWith('P:')) return p[0] === f.slice(2);
+  return String(p[1]).toLowerCase() === f.slice(2).toLowerCase();
 }
 function _finLabel(f) {
-  if (!/^[PB]:/.test(f)) return f;
-  const n = f.slice(2), own = (_cab && _cab.name) || '';
-  return f[0] === 'P' && (n === own || n === 'Свои бренды') ? `свои бренды ${n}` : n;
+  if (f === 'OWN') return 'свои бренды';
+  if (f === 'ALLP') return 'все принципалы';
+  return /^[PB]:/.test(f) ? f.slice(2) : f;
 }
 function setFinBrand(b) { _finBrand = b; renderFinanceTable(); }
 function _finKey(mp) { return _finBrand && mp !== 'YM' ? mp + '@' + _finBrand : mp; }
