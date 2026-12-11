@@ -2307,6 +2307,7 @@ function _finBrandFill() {
   const sel = document.getElementById('finBrand');
   if (sel && getGlobalBrand()) { sel.style.display = 'none'; _finBrand = getGlobalBrand(); return; }
   if (!sel || sel.options.length > 1) return;
+  if (treeOn()) { _finTreeOptions(sel); return; }
   const groups = (typeof GROUP_ORDER !== 'undefined' && GROUP_ORDER.length ? GROUP_ORDER : (_cab && _cab.group_order) || []);
   groups.forEach(g => { const o = document.createElement('option'); o.value = g; o.textContent = g; sel.appendChild(o); });
 }
@@ -2336,14 +2337,43 @@ async function loadFinRecon(mp) {
   } catch (e) { el.textContent = 'Сверка недоступна: ' + e.message; }
 }
 
+// Технолюкс: фильтр как в заказах — принципал (все его бренды) или отдельный бренд.
+// Значения: «P:имя» — принципал / свои бренды, «B:бренд» — один бренд.
+function _finTreeOptions(sel) {
+  const own = (_cab && _cab.name) || '';
+  const by = {};   // принципал → набор брендов
+  Object.values(TREE.paths || {}).forEach(p => { (by[p[0]] = by[p[0]] || new Set()).add(p[1]); });
+  const order = (TREE.order || []).filter(n => by[n]).concat(Object.keys(by).filter(n => !(TREE.order || []).includes(n)));
+  const lab = n => n === own || n === 'Свои бренды' ? `Свои бренды (${n})` : n;
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  let html = '<option value="">Все бренды</option><optgroup label="Принципалы и свои бренды">'
+    + order.map(n => opt('P:' + n, lab(n))).join('') + '</optgroup>';
+  order.forEach(n => {
+    const bs = [...by[n]].sort((a, b) => a.localeCompare(b, 'ru'));
+    if (bs.length > 1 || bs[0] !== n) html += `<optgroup label="${esc(lab(n))}">` + bs.map(b => opt('B:' + b, b)).join('') + '</optgroup>';
+  });
+  sel.innerHTML = html;
+  sel.value = _finBrand;
+}
+function _finMatch(sku, brand, f) {
+  if (f.startsWith('P:') && treeOn()) return _treePath(sku, brand)[0] === f.slice(2);
+  if (f.startsWith('B:') && treeOn()) return String(_treePath(sku, brand)[1]).toLowerCase() === f.slice(2).toLowerCase();
+  return articleGroup({ sku, brand }) === f;
+}
+function _finLabel(f) {
+  if (!/^[PB]:/.test(f)) return f;
+  const n = f.slice(2), own = (_cab && _cab.name) || '';
+  return f[0] === 'P' && (n === own || n === 'Свои бренды') ? `свои бренды ${n}` : n;
+}
 function setFinBrand(b) { _finBrand = b; renderFinanceTable(); }
 function _finKey(mp) { return _finBrand && mp !== 'YM' ? mp + '@' + _finBrand : mp; }
-function _brandPnl(unit, brand) {
+function _brandPnl(unit, f) {
+  const brand = _finLabel(f);
   const months = unit.months || [];
   const sum = {};   // mk → col → value
   let n = 0;
   (unit.skus || []).forEach(s => {
-    if (articleGroup({ sku: s.sku, brand: s.brand }) !== brand) return;
+    if (!_finMatch(s.sku, s.brand, f)) return;
     n++;
     Object.entries(s.months || {}).forEach(([mk, c]) => {
       const t = sum[mk] = sum[mk] || {};
@@ -2377,7 +2407,7 @@ async function _loadBrandPnl(key) {
     if (!parts.length) return { rows: [], months: [], message: '⏳ Юнит-экономика площадок ещё собирается — P&L бренда появится через минуту' };
     const mlab = {}; parts.forEach(d => d.months.forEach(m => { mlab[m.key] = m.label; }));
     const months = Object.keys(mlab).sort().map(k => ({ key: k, label: mlab[k] }));
-    const rows = parts[0].rows.map(r => ({ ...r, label: r.key === 'retailAmount' ? `📦 Выручка — ${brand} (все площадки)` : r.label,
+    const rows = parts[0].rows.map(r => ({ ...r, label: r.key === 'retailAmount' ? `📦 Выручка — ${_finLabel(brand)} (все площадки)` : r.label,
       values: Object.fromEntries(months.map(m => [m.key, parts.reduce((a, d) => a + ((d.rows.find(x => x.key === r.key) || {}).values || {})[m.key] || 0, 0)])) }));
     const rev = rows.find(r => r.key === 'retailAmount').values, gr = rows.find(r => r.key === 'gross').values;
     rows.find(r => r.key === 'gross_pct').values = Object.fromEntries(months.map(m => [m.key, rev[m.key] ? Math.round(gr[m.key] / rev[m.key] * 100) : 0]));
