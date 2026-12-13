@@ -51,7 +51,7 @@ _state = {"loading": False, "last_run": None, "last_error": "", "progress": ""}
 
 def enabled() -> bool:
     from config import CABINET
-    return CABINET == "tl" or os.getenv("AGENTS_ENABLED", "").strip() in ("1", "true", "yes")
+    return CABINET in _SEEDS or os.getenv("AGENTS_ENABLED", "").strip() in ("1", "true", "yes")
 
 
 # ── Схема ────────────────────────────────────────────────────────────────────
@@ -103,21 +103,54 @@ _SEED_AGENTS = [
 _SEED_OWN = ["Филипок", "kuoma", "KUOMA", "Феечки", "TTLux", "runail professional",
              "Bebendorff", "FuturoHome", "Perfetto Sport"]
 
+# Стартовая раскладка Авроры — по реестру бухгалтерии («Общий реестр по агентам
+# РВБ по Авроре 2026»), бренды сопоставлены сверкой недельных сумм «к
+# перечислению» с отчётом WB (2026-12-11). Ставка — из реестра.
+_SEED_AGENTS_AVR = [
+    ("Каллос Волга", ["Kallos Cosmetics"], 0.025),
+    ("ИП Сергунцова", ["BOSCH", "deWalt", "DEWALT электроинструменты", "MN+", NO_BRAND], 0.025),
+    ("ТД Снаб", ["Marcello Ultravioletto", "Marcello Аntifare", "Fabia Monti", "F.Monti Glasses",
+                 "Bianco Ragazzo", "Rino Benzo"], 0.025),
+    ("Ярославская трикотажная фабрика", ["ThermoTour"], 0.07),
+    ("Пинкин (Иридис)", ["IRIDIS"], 0.07),
+    ("Форсаж (РидлСтеп)", ["Ridlstep"], 0.07),
+    ("Баньщиков (Палеси)", ["Palesi"], 0.07),
+    ("Алиев Рашад (Grossa)", ["Grossa"], 0.07),
+    ("Алиев Ширзад (Dollenta)", ["Dollenta"], 0.07),
+    ("Шишманов (СтилПласт)", ["Stilplast", "StilPlast"], 0.06),
+    ("Черноусов (Блек Маст)", ["Black Must"], 0.06),
+    ("Минишуз (Фламинго)", ["Flamingo", "Qwest"], 0.06),
+    ("Перспектива", [], 0.025),
+    ("Минажетдинов (Сегал)", ["SEAGULL ONE"], 0.07),
+    ("Абакаров (ДОФ)", ['ООО "ДОФ"'], 0.07),
+    ("Минажетдинова Инесса (пакеты)", ["КРАФТИКИ"], 0.07),
+    ("Касумов (ТотоРино)", ["Toto Rino"], 0.07),
+]
+
+# кабинет → (принципалы [(имя, бренды[, ставка])], свои бренды)
+_SEEDS = {
+    "tl": (_SEED_AGENTS, _SEED_OWN),
+    "avr": (_SEED_AGENTS_AVR, ["AURORASTAR"]),
+}
+
 
 def _seed():
     from config import CABINET
-    if CABINET != "tl":
+    if CABINET not in _SEEDS:
         return
     if db.fetchone("SELECT COUNT(*) FROM ag_agents")[0]:
         return
-    for i, (name, brands) in enumerate(_SEED_AGENTS):
+    agents_seed, own_seed = _SEEDS[CABINET]
+    for i, row in enumerate(agents_seed):
+        name, brands = row[0], row[1]
+        rate = row[2] if len(row) > 2 else 0.07
         aid = _insert_id("INSERT INTO ag_agents (name, legal, rate, sort, active) VALUES (?,?,?,?,1)",
-                         (name, "", 0.07, i))
+                         (name, "", rate, i))
         for b in brands:
             db.execute("INSERT INTO ag_brands (brand, agent_id, own) VALUES (?,?,0)", (b, aid))
-    for b in _SEED_OWN:
+    for b in own_seed:
         db.execute("INSERT INTO ag_brands (brand, agent_id, own) VALUES (?,NULL,1)", (b,))
-    _log.info("agents: стартовая раскладка Технолюкса записана")
+    _log.info("agents: стартовая раскладка кабинета %s записана", CABINET)
 
 
 def _insert_id(sql: str, params: tuple) -> int:
