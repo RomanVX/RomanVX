@@ -1,6 +1,11 @@
 // кабинет клиента агентства (класс client-ui ставит сервер): своя палитра без зелёного
 const _CLIENT_UI = document.documentElement.classList.contains('client-ui');
-const _G = c => _CLIENT_UI ? ({ '#059669': '#6366f1', '#22c55e': '#06b6d4', '#16a34a': '#2563eb', '#4ade80': '#60a5fa' }[c] || c) : c;
+// своя тема (theme-custom): графики в фирменных цветах кабинета (--brand, --brand-2)
+const _TH = (() => { if (!document.documentElement.classList.contains('theme-custom')) return null;
+  const cs = getComputedStyle(document.documentElement);
+  const b = cs.getPropertyValue('--brand').trim(), b2 = cs.getPropertyValue('--brand-2').trim() || b;
+  return b ? { '#059669': b, '#22c55e': b2, '#16a34a': b, '#4ade80': b2 } : null; })();
+const _G = c => _TH ? (_TH[c] || c) : _CLIENT_UI ? ({ '#059669': '#6366f1', '#22c55e': '#06b6d4', '#16a34a': '#2563eb', '#4ade80': '#60a5fa' }[c] || c) : c;
 'use strict';
 
 // ── Тема (тёмная/светлая) ─────────────────────────────────────────────────────

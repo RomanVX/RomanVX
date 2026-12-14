@@ -46,7 +46,8 @@ _CAB_DEFAULTS = {
     "tl":     {"name": "Технолюкс", "marketplaces": ["WB", "OZON"], "client": True, "mono": "ТЛ"},
     "avr":    {"name": "Аврора",    "marketplaces": ["WB"],         "client": True, "mono": "АВ"},
     # свой кабинет на полном функционале (отзывы, вопросы, остатки), только WB
-    "krs":    {"name": "Краше",     "marketplaces": ["WB"],         "mono": "КР"},
+    "krs":    {"name": "Краше",     "marketplaces": ["WB"],         "mono": "КР",
+               "theme": ("#c2185b", "#f06292")},
 }
 CABINET_NAME: str = os.getenv("CABINET_NAME", "").strip() \
     or _CAB_DEFAULTS.get(CABINET, {}).get("name", CABINET)
@@ -62,6 +63,11 @@ READ_ONLY: bool = os.getenv("READ_ONLY", "1" if IS_CLIENT_CABINET else "0").stri
 CABINET_MONO: str = os.getenv("CABINET_MONO", "").strip() or _CAB_DEFAULTS.get(CABINET, {}).get("mono", "")
 OTHER_CABINET_MONO: str = os.getenv("OTHER_CABINET_MONO", "").strip() \
     or {"tl": "АВ", "avr": "ТЛ"}.get(CABINET, "")
+# Своя тема кабинета: оформление как у кабинетов клиентов (client-ui), но в
+# фирменных цветах. THEME_COLOR — основной цвет, THEME_COLOR2 — второй акцент.
+_THEME = _CAB_DEFAULTS.get(CABINET, {}).get("theme") or ("", "")
+THEME_COLOR: str = os.getenv("THEME_COLOR", "").strip() or _THEME[0]
+THEME_COLOR2: str = os.getenv("THEME_COLOR2", "").strip() or _THEME[1] or THEME_COLOR
 UI_PROFILE: str = os.getenv("UI_PROFILE", "analytics" if IS_CLIENT_CABINET else "full").strip().lower()
 # DEMO_CABINET=1 — показательный кабинет клиента на выдуманных данных: ключи
 # площадок и ИИ не используются (даже если заданы), все разделы наполнены

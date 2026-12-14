@@ -982,6 +982,40 @@ html.client-ui .mp-box { background: rgba(18, 20, 40, .72); border-color: rgba(1
 html.client-ui .cab-mono { box-shadow: 0 6px 18px rgba(79, 70, 229, .35); }
 html.client-ui .mp-cab-card:hover { box-shadow: 0 12px 36px rgba(79, 70, 229, .3); border-color: var(--brand); }
 
+/* ═══ Своя тема кабинета (html.client-ui.theme-custom): оформление клиентского
+   кабинета в фирменных цветах; --brand/--brand-2 задаёт сервер (THEME_COLOR) ═══ */
+html.client-ui.theme-custom {
+  --gold:       var(--brand);
+  --gold-soft:  color-mix(in srgb, var(--brand) 14%, transparent);
+  --gold-grad:  linear-gradient(135deg, var(--brand-2) 0%, var(--brand) 55%, color-mix(in srgb, var(--brand) 78%, #000) 100%);
+  --brand-dark: color-mix(in srgb, var(--brand) 82%, #000);
+  --brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
+  --mp-total:   var(--brand);
+  --fin-total:  color-mix(in srgb, var(--brand) 14%, #12121a);
+  --fin-pct:    color-mix(in srgb, var(--brand) 7%, #101016);
+}
+html.client-ui.theme-custom[data-theme="light"] {
+  --bg:         color-mix(in srgb, var(--brand) 3%, #f6f6f8);
+  --gold:       var(--brand);
+  --fin-total:  color-mix(in srgb, var(--brand) 10%, #fff);
+  --fin-pct:    color-mix(in srgb, var(--brand) 5%, #fff);
+}
+html.client-ui.theme-custom .mp-overlay {
+  background:
+    radial-gradient(900px 520px at 78% 8%, color-mix(in srgb, var(--brand) 26%, transparent), transparent 60%),
+    radial-gradient(700px 480px at 12% 92%, color-mix(in srgb, var(--brand-2) 14%, transparent), transparent 60%),
+    color-mix(in srgb, var(--brand) 6%, #0f0d12);
+}
+html.client-ui.theme-custom .mp-box { background: color-mix(in srgb, var(--brand) 8%, rgba(20, 16, 24, .78));
+  border-color: color-mix(in srgb, var(--brand-2) 26%, transparent); }
+html.client-ui.theme-custom .mp-box .mp-input:-webkit-autofill,
+html.client-ui.theme-custom .mp-box .mp-input:-webkit-autofill:hover,
+html.client-ui.theme-custom .mp-box .mp-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px color-mix(in srgb, var(--brand) 12%, #1d1a22) inset;
+  border-color: color-mix(in srgb, var(--brand-2) 30%, transparent); }
+html.client-ui.theme-custom .cab-mono { box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 35%, transparent); }
+html.client-ui.theme-custom .mp-cab-card:hover { box-shadow: 0 12px 36px color-mix(in srgb, var(--brand) 30%, transparent); border-color: var(--brand); }
+
 
 /* ═══ Телефон: все вкладки читаются без «мотания» страницы ═══ */
 /* широкое (таблицы, гант) прокручивается внутри своих блоков, страница — нет;

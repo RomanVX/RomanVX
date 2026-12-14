@@ -789,13 +789,19 @@ def _mono(name: str) -> str:
 FRONTEND_DIR = Path(__file__).parent.parent / "frontend"
 
 
-def _client_index(name: str, mono: str = "") -> str:
+def _client_index(name: str, mono: str = "", color: str = "", color2: str = "") -> str:
     """index.html кабинета клиента агентства: своя тема (класс client-ui), без
     логотипа и подписи Market Partners — вход и шапка с названием кабинета."""
     import html as _h
     t = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
     nm = _h.escape(name or "Кабинет")
-    t = t.replace('<html lang="ru" data-bs-theme="dark">', '<html lang="ru" data-bs-theme="dark" class="client-ui">', 1)
+    cls = "client-ui theme-custom" if color else "client-ui"
+    t = t.replace('<html lang="ru" data-bs-theme="dark">', f'<html lang="ru" data-bs-theme="dark" class="{cls}">', 1)
+    if color:
+        ok = lambda c: re.fullmatch(r"#[0-9a-fA-F]{6}", c or "")
+        c1 = color if ok(color) else "#4f46e5"
+        c2 = color2 if ok(color2) else c1
+        t = t.replace("</head>", f"<style>html.theme-custom{{--brand:{c1};--brand-2:{c2}}}</style>\n</head>", 1)
     t = t.replace("Market Partners — аналитика маркетплейсов", f"{nm} — аналитика продаж")
     t = t.replace('<link rel="stylesheet" href="style.css',
                   '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" />\n  '
@@ -811,7 +817,10 @@ def _client_index(name: str, mono: str = "") -> str:
 if FRONTEND_DIR.exists():
     @app.get("/", include_in_schema=False)
     async def root():
-        from config import IS_CLIENT_CABINET, CABINET_NAME, CABINET_MONO
+        from config import IS_CLIENT_CABINET, CABINET_NAME, CABINET_MONO, THEME_COLOR, THEME_COLOR2
+        if THEME_COLOR:
+            return HTMLResponse(_client_index(CABINET_NAME, CABINET_MONO, THEME_COLOR, THEME_COLOR2),
+                                headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
         if not IS_CLIENT_CABINET:
             return FileResponse(
                 str(FRONTEND_DIR / "index.html"),
