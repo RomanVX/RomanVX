@@ -83,6 +83,7 @@ async function loadCabinetInfo() {
     grid.appendChild(div);
   }
   applyProfile();
+  applyMarketplaces();
   try { initGlobalBrand(); } catch (e) { console.warn('brand', e); }
   // скрываем площадки, которых нет в кабинете (ЯМ у Фабрики красоты)
   const mps = _cab.marketplaces || [];
@@ -150,6 +151,30 @@ document.addEventListener('mouseover', e => {
     else if (r.right > window.innerWidth - 4) { drop.style.left = 'auto'; drop.style.right = '0'; }
   });
 });
+
+// Меню под площадки кабинета (для любого профиля): без Ozon — прячем раздел
+// Ozon и Ozon-пункты в «Складе»; склад FBS в Чехове — только у Biomed и ФК.
+function applyMarketplaces() {
+  if (!_cab) return;
+  const mps = _cab.marketplaces || [];
+  const hide = el => { if (el) el.style.display = 'none'; };
+  if (!mps.includes('OZON')) {
+    hide(document.getElementById('navOzon'));
+    document.querySelectorAll('#mainMenu a').forEach(el => {
+      if ((el.getAttribute('onclick') || '').includes("goNavTool('toolsoz'")) hide(el);
+    });
+  }
+  if (!['biomed', 'fk'].includes(_cab.id)) {
+    document.querySelectorAll('#mainMenu a').forEach(el => {
+      if ((el.getAttribute('onclick') || '').includes("goNav('fbs'")) hide(el);
+    });
+  }
+  document.querySelectorAll('#mainMenu .mp-drop-sep').forEach(sep => {
+    let n = sep.nextElementSibling, vis = false;
+    while (n && !n.classList.contains('mp-drop-sep')) { if (n.style.display !== 'none') vis = true; n = n.nextElementSibling; }
+    if (!vis) sep.style.display = 'none';
+  });
+}
 
 // Кабинет клиента агентства (profile = analytics): только аналитические
 // разделы, без склада Чехов/FBS, ИИ-инструментов, агента и операционки.
