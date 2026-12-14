@@ -21,6 +21,7 @@ DESTINATIONS = {
     "avr": "https://aurora.marketpartners.ru",
     "biomed": "https://biomed.marketpartners.ru",
     "fk": "https://fk.marketpartners.ru",
+    "krs": "https://krashe.marketpartners.ru",
     "mpfit": ORIGIN,
 }
 PORTAL_COOKIE = "__Host-mp_portal"

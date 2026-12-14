@@ -45,6 +45,8 @@ _CAB_DEFAULTS = {
     # клиенты агентства: только аналитика, в кабинетах ничего не меняем
     "tl":     {"name": "Технолюкс", "marketplaces": ["WB", "OZON"], "client": True, "mono": "ТЛ"},
     "avr":    {"name": "Аврора",    "marketplaces": ["WB"],         "client": True, "mono": "АВ"},
+    # свой кабинет на полном функционале (отзывы, вопросы, остатки), только WB
+    "krs":    {"name": "Краше",     "marketplaces": ["WB"],         "mono": "КР"},
 }
 CABINET_NAME: str = os.getenv("CABINET_NAME", "").strip() \
     or _CAB_DEFAULTS.get(CABINET, {}).get("name", CABINET)
