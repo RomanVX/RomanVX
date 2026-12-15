@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 _log = logging.getLogger(__name__)
 
-_SIZES_KEY = "wb_sizes"
+_SIZES_KEY = "wb_sizes2"
 _SIZES_TTL = 6 * 3600
 _sizes: dict = {"ts": 0.0, "map": {}}          # chrtId → {nm, art, size}
 _supplies: dict = {"ts": 0.0, "rows": [], "error": ""}
@@ -56,10 +56,11 @@ async def _size_map() -> dict:
             cards = data.get("cards") or []
             for c in cards:
                 art = str(c.get("vendorCode") or "").strip()
+                subj = str(c.get("subjectName") or "").strip()
                 for s in c.get("sizes") or []:
                     ch = s.get("chrtID")
                     if ch:
-                        out[str(ch)] = {"nm": c.get("nmID"), "art": art,
+                        out[str(ch)] = {"nm": c.get("nmID"), "art": art, "subj": subj,
                                         "size": str(s.get("techSize") or s.get("wbSize") or "").strip()}
             cur = data.get("cursor") or {}
             if (cur.get("total") or 0) < cursor.get("limit", 100) or not cards:
@@ -132,6 +133,7 @@ async def build(target_days: int = 30) -> dict:
     sup = await _supplies_in_way()
 
     items: dict = {}           # art → {..., sizes: {size: {...}}}
+    subj_of = {v.get("art"): v.get("subj", "") for v in sizes.values() if v.get("art")}
 
     def cell(art, size):
         a = items.setdefault(art, {"art": art, "nm": None, "sizes": {}})
@@ -217,7 +219,7 @@ async def build(target_days: int = 30) -> dict:
         info = _cat.lookup(art) or {}
         okr = okr_art.get(art, {})
         out.append({"art": art, "nm": a["nm"], "name": info.get("name", ""),
-                    "brand": info.get("brand", ""), **tot,
+                    "brand": info.get("brand", ""), "subject": subj_of.get(art, ""), **tot,
                     "red_sizes": sum(1 for c in szs if c["status"] == "red"),
                     "dead_sizes": sum(1 for c in szs if c["status"] == "dead"),
                     "okrugs": dict(sorted(okr.items(), key=lambda kv: -kv[1])),

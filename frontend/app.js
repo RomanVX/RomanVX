@@ -4005,6 +4005,11 @@ function renderWbFunnel() {
 
 // ── Планирование поставок WB: артикул × размер ───────────────────────────────
 let _wbPlan = null, _wbPlanDays = 30, _wbPlanFilter = 'all', _wbPlanQ = '';
+// фильтры таблицы: числа — «от», days — «до N дней»; сортировка по клику на шапку
+let _wbPF = {}, _wbPS = { k: 'need', dir: -1 }, _wbPBrand = '', _wbPSubj = '', _wbPOkrug = '';
+function setWbPF(k, v) { _wbPF[k] = String(v).trim(); renderWbPlan(); }
+function setWbPSort(k) { _wbPS = _wbPS.k === k ? { k, dir: -_wbPS.dir } : { k, dir: k === 'art' ? 1 : -1 }; renderWbPlan(); }
+function resetWbPF() { _wbPF = {}; _wbPBrand = _wbPSubj = _wbPOkrug = ''; _wbPlanQ = ''; _wbPlanFilter = 'all'; renderWbPlan(); }
 const _wbPlanOpen = new Set();
 async function loadWbPlan(refresh) {
   const wrap = document.getElementById('toolsWrap');
@@ -4060,16 +4065,48 @@ function renderWbPlan() {
         <span style="width:110px" class="text-end">${fmt(v)} · ${(v / okSum * 100).toFixed(0)}%</span></div>`).join('')}</div></div></div>`;
   }
   const q = _wbPlanQ.trim().toLowerCase();
+  const abOf = x => Object.values(x.abroad || {}).reduce((s, v) => s + v, 0);
+  const val = (x, k) => k === 'abroad' ? abOf(x) : k === 'art' ? x.art : k === 'days' ? (x.days >= 999 ? 99999 : x.days) : (x[k] || 0);
   let items = (d.items || []).filter(x => !q || x.art.toLowerCase().includes(q) || (x.name || '').toLowerCase().includes(q));
   if (_wbPlanFilter === 'need') items = items.filter(x => x.need > 0);
   if (_wbPlanFilter === 'dead') items = items.filter(x => x.dead_sizes > 0);
+  if (_wbPBrand) items = items.filter(x => x.brand === _wbPBrand);
+  if (_wbPSubj) items = items.filter(x => x.subject === _wbPSubj);
+  if (_wbPOkrug) items = items.filter(x => (x.okrugs || {})[_wbPOkrug] > 0);
+  Object.entries(_wbPF).forEach(([k, v]) => {
+    if (v === '') return;
+    if (k === 'art') { const t = v.toLowerCase(); items = items.filter(x => x.art.toLowerCase().includes(t) || (x.name || '').toLowerCase().includes(t)); return; }
+    const n = parseFloat(v.replace(',', '.'));
+    if (isNaN(n)) return;
+    items = items.filter(x => k === 'days' ? val(x, 'days') <= n : val(x, k) >= n);
+  });
+  items = items.slice().sort((a, b) => {
+    const A = _wbPOkrug && _wbPS.k === 'okrug' ? ((a.okrugs || {})[_wbPOkrug] || 0) : val(a, _wbPS.k);
+    const B = _wbPOkrug && _wbPS.k === 'okrug' ? ((b.okrugs || {})[_wbPOkrug] || 0) : val(b, _wbPS.k);
+    return (typeof A === 'string' ? A.localeCompare(B) : A - B) * _wbPS.dir;
+  });
+  const brands = [...new Set((d.items || []).map(x => x.brand).filter(Boolean))].sort();
+  const subjs = [...new Set((d.items || []).map(x => x.subject).filter(Boolean))].sort();
+  const sel = (cur, opts, all, fn) => `<select class="form-select form-select-sm" style="width:auto" onchange="${fn}=this.value;renderWbPlan()"><option value="">${all}</option>${opts.map(o => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  const anyF = _wbPBrand || _wbPSubj || _wbPOkrug || Object.values(_wbPF).some(v => v !== '') || q || _wbPlanFilter !== 'all';
+  html += `<div class="d-flex gap-2 flex-wrap mb-2 align-items-center">
+    ${brands.length > 1 ? sel(_wbPBrand, brands, 'Все бренды', '_wbPBrand') : ''}
+    ${subjs.length > 1 ? sel(_wbPSubj, subjs, 'Все типы товаров', '_wbPSubj') : ''}
+    ${sel(_wbPOkrug, ok.map(([k]) => k), 'Все округа', '_wbPOkrug')}
+    <span class="small text-secondary">Показано ${items.length} из ${(d.items || []).length} · везти ${fmt(items.reduce((s, x) => s + x.need, 0))} шт</span>
+    ${anyF ? '<button class="btn btn-sm btn-outline-secondary" onclick="resetWbPF()">Сбросить фильтры</button>' : ''}
+  </div>`;
+  const TH = (k, lab, cls, title) => `<th class="${cls || 'text-end'}" style="cursor:pointer;user-select:none" title="${title || 'Сортировать'}" onclick="setWbPSort('${k}')">${lab}${_wbPS.k === k ? (_wbPS.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  const FI = (k, ph, w) => `<th class="text-end p-1"><input class="form-control form-control-sm text-end" style="width:${w || 70}px;display:inline-block;padding:1px 6px" placeholder="${ph}" value="${esc(_wbPF[k] || '')}" onchange="setWbPF('${k}', this.value)"></th>`;
   html += `<div class="card border-0 bg-card"><div class="card-body p-0"><div class="table-responsive" style="max-height:70vh">
     <table class="table table-sm align-middle mb-0 text-nowrap" style="font-size:.84rem"><thead><tr>
-    <th style="position:sticky;left:0;background:var(--t-sticky);z-index:2">Артикул / размер</th>
-    <th class="text-end">Остаток РФ</th><th class="text-end">За рубежом</th><th class="text-end" title="Едет к покупателям">→ клиенту</th>
-    <th class="text-end">В поставках</th><th class="text-end">Заказы 7 дн</th><th class="text-end">Заказы 30 дн</th>
-    <th class="text-end" title="50% темпа недели + 50% темпа месяца">шт/день</th><th class="text-end">Хватит</th>
-    <th class="text-end">Везти</th><th>Где покупают</th></tr></thead><tbody>`;
+    <th style="position:sticky;left:0;background:var(--t-sticky);z-index:2;cursor:pointer" onclick="setWbPSort('art')">Артикул / размер${_wbPS.k === 'art' ? (_wbPS.dir > 0 ? ' ▲' : ' ▼') : ''}</th>
+    ${TH('rf', 'Остаток РФ')}${TH('abroad', 'За рубежом')}${TH('to_client', '→ клиенту', '', 'Едет к покупателям')}
+    ${TH('in_supply', 'В поставках')}${TH('o7', 'Заказы 7 дн')}${TH('o30', 'Заказы 30 дн')}
+    ${TH('spd', 'шт/день', '', '50% темпа недели + 50% темпа месяца')}${TH('days', 'Хватит')}
+    ${TH('need', 'Везти')}${_wbPOkrug ? TH('okrug', 'Где покупают', 'text-start', 'Сортировать по заказам выбранного округа') : '<th>Где покупают</th>'}</tr>
+    <tr><th class="p-1" style="position:sticky;left:0;background:var(--t-sticky);z-index:2"><input class="form-control form-control-sm" style="padding:1px 6px" placeholder="фильтр: артикул, название" value="${esc(_wbPF.art || '')}" onchange="setWbPF('art', this.value)"></th>
+    ${FI('rf', 'от')}${FI('abroad', 'от')}${FI('to_client', 'от')}${FI('in_supply', 'от')}${FI('o7', 'от')}${FI('o30', 'от')}${FI('spd', 'от')}${FI('days', 'до, дн')}${FI('need', 'от')}<th></th></tr></thead><tbody>`;
   items.forEach(x => {
     const open = _wbPlanOpen.has(x.art);
     const st = x.need > 0 ? { days: x.days, status: x.days < 14 ? 'red' : 'yellow', stock: x.stock } : { days: x.days, status: x.days >= 999 && x.stock ? 'dead' : 'green', stock: x.stock };
