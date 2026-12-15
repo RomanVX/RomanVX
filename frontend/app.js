@@ -164,6 +164,19 @@ function applyMarketplaces() {
       if ((el.getAttribute('onclick') || '').includes("goNavTool('toolsoz'")) hide(el);
     });
   }
+  if (_cab.plan_only) {
+    // «Склад» — одна вкладка: планирование поставок; операционку не показываем
+    document.querySelectorAll('#navWarehouse .mp-menu-drop a').forEach(el => { if (el.id !== 'navWbplan') hide(el); });
+    const wt = document.querySelector('#navWarehouse .mp-menu-title');
+    if (wt) wt.setAttribute('onclick', "goNavTool('tools','wbplan','navWarehouse')");
+    hide(document.getElementById('navOps'));
+    ['toolClusters', 'toolWhstocks', 'toolGeo'].forEach(id => hide(document.getElementById(id)));
+  }
+  if (!mps.includes('OZON')) {
+    // отзывы: вставка пачкой из Ozon и выбор площадки Ozon
+    hide(document.getElementById('pasteFold'));
+    document.querySelectorAll('option[value="ozon"], option[value="Ozon"], option[value="OZON"]').forEach(o => o.remove());
+  }
   if (!['biomed', 'fk'].includes(_cab.id)) {
     document.querySelectorAll('#mainMenu a').forEach(el => {
       if ((el.getAttribute('onclick') || '').includes("goNav('fbs'")) hide(el);
@@ -3899,6 +3912,7 @@ const _TOOL_HINTS = {
   competitors: 'Суточные срезы выдачи WB по вашим запросам: позиции, цены и демпинг конкурентов (сбор через домашний агент)',
   whstocks: 'Остатки WB по складам и сколько денег заморожено в стоке (по себестоимости)',
   geo: 'Откуда → куда едут заказы WB: склад отгрузки (FBO/FBS) × округ и регион покупателя',
+  wbplan: 'Что и сколько везти на WB: остаток по размерам и странам, скорость заказов, на сколько дней хватит, спрос по округам',
   wbfunnel: 'Воронка WB по каждому артикулу: переходы в карточку → корзина → заказ → выкуп, конверсии и сравнение с прошлым периодом',
 };
 
@@ -3906,7 +3920,7 @@ function setTool(t) {
   if (_toolActive === t) return;
   _demoHide();
   _toolActive = t;
-  ['Prod', 'Clusters', 'Adv', 'Niche', 'Nichecalc', 'Visuals', 'Margin', 'Newprod', 'Competitors', 'Whstocks', 'Wbfunnel', 'Geo'].forEach(k => {
+  ['Prod', 'Clusters', 'Adv', 'Niche', 'Nichecalc', 'Visuals', 'Margin', 'Newprod', 'Competitors', 'Whstocks', 'Wbfunnel', 'Geo', 'Wbplan'].forEach(k => {
     document.getElementById('tool' + k)?.classList.toggle('active', k.toLowerCase() === t);
   });
   const hint = document.getElementById('toolHint');
@@ -3920,14 +3934,14 @@ function reloadTool() {
      nichecalc: () => renderNicheForm(), visuals: () => renderVisualsForm(),
      margin: () => loadMargin(true), newprod: () => loadNewprod(true), competitors: () => loadCompetitors(true),
      whstocks: () => loadWhStocks(true), geo: () => loadGeo(true),
-     wbfunnel: () => loadWbFunnel(true) })[_toolActive]();
+     wbfunnel: () => loadWbFunnel(true), wbplan: () => loadWbPlan(true) })[_toolActive]();
 }
 function loadTools() {
   ({ prod: loadProductolog, clusters: loadClusters, adv: loadAdv,
      niche: loadDemand, nichecalc: renderNicheForm,
      visuals: renderVisualsForm, margin: loadMargin, newprod: loadNewprod,
      competitors: loadCompetitors, whstocks: loadWhStocks,
-     wbfunnel: loadWbFunnel, geo: loadGeo })[_toolActive]();
+     wbfunnel: loadWbFunnel, geo: loadGeo, wbplan: loadWbPlan })[_toolActive]();
 }
 
 // ── Воронка WB (nm-report) ───────────────────────────────────────────────────
@@ -3986,6 +4000,100 @@ function renderWbFunnel() {
       <td class="text-end text-secondary">${it.wishlist || ''}</td>
     </tr>`).join('') + `</tbody></table></div></div></div>
   <div class="small text-secondary mt-2">История копится в нашей базе с первого сбора — со временем период сравнения не ограничен. Красный CR в корзину — проблема фото/цены в карточке; красный CR в заказ — проблема цены/доставки/отзывов.</div>`;
+  wrap.innerHTML = html;
+}
+
+// ── Планирование поставок WB: артикул × размер ───────────────────────────────
+let _wbPlan = null, _wbPlanDays = 30, _wbPlanFilter = 'all', _wbPlanQ = '';
+const _wbPlanOpen = new Set();
+async function loadWbPlan(refresh) {
+  const wrap = document.getElementById('toolsWrap');
+  if (!wrap || _toolActive !== 'wbplan') return;
+  if (_wbPlan && !refresh && _wbPlan.target_days === _wbPlanDays) { renderWbPlan(); return; }
+  wrap.innerHTML = '<div class="text-center text-secondary py-4"><span class="spinner-border me-2"></span>Считаем план поставки…</div>';
+  try {
+    _wbPlan = await fetchJSON('/api/tools/wbplan?days=' + _wbPlanDays, 120000);
+    renderWbPlan();
+  } catch (e) {
+    wrap.innerHTML = `<div class="alert alert-danger mt-2">Ошибка: ${esc(e.message)}</div>`;
+  }
+}
+function setWbPlanDays(d) { _wbPlanDays = d; loadWbPlan(true); }
+function setWbPlanFilter(f) { _wbPlanFilter = f; renderWbPlan(); }
+function toggleWbPlan(art) { _wbPlanOpen.has(art) ? _wbPlanOpen.delete(art) : _wbPlanOpen.add(art); renderWbPlan(); }
+function renderWbPlan() {
+  if (_toolActive !== 'wbplan') return;
+  const wrap = document.getElementById('toolsWrap');
+  const d = _wbPlan;
+  if (!wrap || !d) return;
+  if (d.error) { wrap.innerHTML = `<div class="alert alert-warning">⚠ ${esc(d.error)}</div>`; return; }
+  const t = d.totals || {};
+  const abroad = Object.entries(t.abroad || {}).filter(([, v]) => v > 0);
+  const abSum = abroad.reduce((s, [, v]) => s + v, 0);
+  const dayCls = x => x.status === 'dead' ? 'text-secondary' : x.days < 14 ? 'text-danger fw-bold' : x.days < d.target_days ? 'text-warning fw-semibold' : 'text-success';
+  const daysTxt = x => x.days >= 999 ? (x.stock ? 'нет продаж' : '—') : x.days + ' дн';
+  const card = (h, v, sub) => `<div class="metric-card"><div class="mc-head">${h}</div><div class="mc-val">${v}</div>${sub ? `<div class="mc-sub small">${sub}</div>` : ''}</div>`;
+  let html = `<div class="d-flex gap-2 flex-wrap mb-2 align-items-center">
+    <span class="small text-secondary">Запас на</span>
+    ${[14, 30, 45, 60].map(n => `<button class="btn btn-sm ${n === d.target_days ? 'btn-primary' : 'btn-outline-secondary'}" onclick="setWbPlanDays(${n})">${n} дн</button>`).join('')}
+    <span class="ms-3 small text-secondary">Показать</span>
+    ${[['all', 'все'], ['need', 'надо везти'], ['dead', 'без движения']].map(([k, l]) => `<button class="btn btn-sm ${k === _wbPlanFilter ? 'btn-primary' : 'btn-outline-secondary'}" onclick="setWbPlanFilter('${k}')">${l}</button>`).join('')}
+    <input class="form-control form-control-sm ms-2" style="width:200px" placeholder="Артикул или название" value="${esc(_wbPlanQ)}" onchange="_wbPlanQ=this.value;renderWbPlan()">
+    <a href="/api/tools/wbplan/export?days=${d.target_days}" class="btn btn-sm btn-outline-success ms-auto" download>⬇ Excel</a>
+  </div>
+  <div class="d-flex gap-3 flex-wrap mb-3">
+    ${card('Остаток в России', fmt(t.rf) + ' шт', 'WB не раскрывает склады внутри РФ')}
+    ${card('За рубежом', fmt(abSum) + ' шт', abroad.map(([k, v]) => `${esc(k)} ${fmt(v)}`).join(' · '))}
+    ${card('В пути к клиентам', fmt(t.to_client) + ' шт', 'возвраты в пути: ' + fmt(t.from_client))}
+    ${card('В поставках', fmt(t.in_supply) + ' шт', (d.supplies || []).length ? '' : 'активных поставок нет')}
+    ${card('Заказы', fmt(t.o7) + ' / ' + fmt(t.o30), 'за 7 / 30 дней')}
+    ${card(`Везти на ${d.target_days} дн`, `<span style="color:var(--gold)">${fmt(t.need)} шт</span>`, `дефицит у ${t.red} из ${t.skus} артикулов`)}
+  </div>`;
+  const ok = Object.entries(d.okrugs || {});
+  const okSum = ok.reduce((s, [, v]) => s + v, 0) || 1;
+  if (ok.length) {
+    html += `<div class="card border-0 bg-card mb-3"><div class="card-body py-2">
+      <div class="small fw-semibold mb-2">Где покупают — заказы за 30 дней по федеральным округам</div>
+      <div class="d-flex flex-column gap-1">${ok.map(([k, v]) => `<div class="d-flex align-items-center gap-2 small">
+        <span style="width:150px">${esc(k)}</span>
+        <div style="flex:1;background:var(--surface-3,#eee);border-radius:4px;height:12px"><div style="width:${(v / ok[0][1] * 100).toFixed(1)}%;background:var(--gold);height:12px;border-radius:4px"></div></div>
+        <span style="width:110px" class="text-end">${fmt(v)} · ${(v / okSum * 100).toFixed(0)}%</span></div>`).join('')}</div></div></div>`;
+  }
+  const q = _wbPlanQ.trim().toLowerCase();
+  let items = (d.items || []).filter(x => !q || x.art.toLowerCase().includes(q) || (x.name || '').toLowerCase().includes(q));
+  if (_wbPlanFilter === 'need') items = items.filter(x => x.need > 0);
+  if (_wbPlanFilter === 'dead') items = items.filter(x => x.dead_sizes > 0);
+  html += `<div class="card border-0 bg-card"><div class="card-body p-0"><div class="table-responsive" style="max-height:70vh">
+    <table class="table table-sm align-middle mb-0 text-nowrap" style="font-size:.84rem"><thead><tr>
+    <th style="position:sticky;left:0;background:var(--t-sticky);z-index:2">Артикул / размер</th>
+    <th class="text-end">Остаток РФ</th><th class="text-end">За рубежом</th><th class="text-end" title="Едет к покупателям">→ клиенту</th>
+    <th class="text-end">В поставках</th><th class="text-end">Заказы 7 дн</th><th class="text-end">Заказы 30 дн</th>
+    <th class="text-end" title="50% темпа недели + 50% темпа месяца">шт/день</th><th class="text-end">Хватит</th>
+    <th class="text-end">Везти</th><th>Где покупают</th></tr></thead><tbody>`;
+  items.forEach(x => {
+    const open = _wbPlanOpen.has(x.art);
+    const st = x.need > 0 ? { days: x.days, status: x.days < 14 ? 'red' : 'yellow', stock: x.stock } : { days: x.days, status: x.days >= 999 && x.stock ? 'dead' : 'green', stock: x.stock };
+    const okTop = Object.entries(x.okrugs || {}).slice(0, 3).map(([k, v]) => `${esc(k)} ${v}`).join(', ');
+    html += `<tr style="cursor:pointer" onclick="toggleWbPlan('${esc(x.art).replace(/'/g, "\\'")}')">
+      <td style="position:sticky;left:0;background:var(--t-sticky);padding:4px 12px">${open ? '▾' : '▸'} <code style="color:var(--val-soft)">${esc(x.art)}</code>
+        <div class="small text-secondary" style="max-width:240px;overflow:hidden;text-overflow:ellipsis">${esc((x.name || '').slice(0, 45))}${x.red_sizes ? ` · <span class="text-danger">кончается размеров: ${x.red_sizes}</span>` : ''}</div></td>
+      <td class="text-end fw-bold">${fmt(x.rf)}</td><td class="text-end">${fmt(Object.values(x.abroad || {}).reduce((s, v) => s + v, 0))}</td>
+      <td class="text-end">${fmt(x.to_client)}</td><td class="text-end">${x.in_supply ? fmt(x.in_supply) : ''}</td>
+      <td class="text-end">${fmt(x.o7)}</td><td class="text-end">${fmt(x.o30)}</td><td class="text-end">${fmt(x.spd, 1)}</td>
+      <td class="text-end ${dayCls(st)}">${daysTxt(x)}</td>
+      <td class="text-end fw-bold" style="color:var(--gold)">${x.need ? fmt(x.need) : ''}</td>
+      <td class="small text-secondary">${okTop}</td></tr>`;
+    if (open) (x.sizes || []).forEach(z => {
+      html += `<tr class="small"><td style="position:sticky;left:0;background:var(--t-sticky);padding:3px 12px 3px 34px">размер <b>${esc(z.size)}</b></td>
+        <td class="text-end">${fmt(z.rf)}</td><td class="text-end">${fmt(Object.values(z.abroad || {}).reduce((s, v) => s + v, 0))}</td>
+        <td class="text-end">${fmt(z.to_client)}</td><td class="text-end">${z.in_supply ? fmt(z.in_supply) : ''}</td>
+        <td class="text-end">${fmt(z.o7)}</td><td class="text-end">${fmt(z.o30)}</td><td class="text-end">${fmt(z.spd, 1)}</td>
+        <td class="text-end ${dayCls(z)}">${daysTxt(z)}</td>
+        <td class="text-end fw-bold" style="color:var(--gold)">${z.need ? fmt(z.need) : ''}</td><td></td></tr>`;
+    });
+  });
+  html += `</tbody></table></div></div></div>
+  <div class="small text-secondary mt-2">Обновлено ${esc(d.updated || '')}. ${esc(d.note || '')} «Везти» = скорость × ${d.target_days} дн − остаток − в поставках. Нажмите на артикул — раскроются размеры.</div>`;
   wrap.innerHTML = html;
 }
 

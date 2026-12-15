@@ -4047,6 +4047,62 @@ async def get_wb_funnel_daily(sku: str = Query(...),
             "daily": await asyncio.to_thread(wb_funnel.daily, sku, days)}
 
 
+@router.get("/wbplan")
+async def get_wb_plan(days: int = Query(default=30)):
+    """Планирование поставок WB по артикулам и размерам (см. wb_plan.py)."""
+    import wb_plan
+    try:
+        return await wb_plan.build(days)
+    except Exception as e:
+        _log.error("wbplan: %s", e)
+        return {"items": [], "error": str(e)[:200]}
+
+
+@router.get("/wbplan/export")
+async def export_wb_plan(days: int = Query(default=30)):
+    """План поставки WB в Excel: артикул × размер — остаток, заказы, скорость, дни, везти."""
+    import io
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from fastapi.responses import StreamingResponse
+    import wb_plan
+    d = await wb_plan.build(days)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "План поставки"
+    head = ["Артикул", "Название", "Размер", "Остаток РФ", "Остаток за рубежом", "К клиенту",
+            "От клиента", "В поставках", "Заказы 7 дн", "Заказы 30 дн", "Скорость, шт/день",
+            "Хватит, дней", f"Везти на {d['target_days']} дн"]
+    ws.append(head)
+    for c in ws[1]:
+        c.font = Font(bold=True); c.alignment = Alignment(wrap_text=True, vertical="center")
+    fill = {"red": "FFC7CE", "yellow": "FFEB9C", "green": "C6EFCE", "dead": "E7E6E6"}
+    for it in d["items"]:
+        ws.append([it["art"], it["name"], "ИТОГО", it["rf"], sum(it["abroad"].values()), it["to_client"],
+                   it["from_client"], it["in_supply"], it["o7"], it["o30"], it["spd"],
+                   None if it["days"] >= 999 else it["days"], it["need"]])
+        for c in ws[ws.max_row]:
+            c.font = Font(bold=True)
+        for z in it["sizes"]:
+            ws.append(["", "", z["size"], z["rf"], sum(z["abroad"].values()), z["to_client"],
+                       z["from_client"], z["in_supply"], z["o7"], z["o30"], z["spd"],
+                       None if z["days"] >= 999 else z["days"], z["need"]])
+            ws.cell(ws.max_row, 12).fill = PatternFill("solid", fgColor=fill.get(z["status"], "FFFFFF"))
+    for i, w in enumerate([24, 34, 9, 11, 11, 10, 10, 11, 10, 10, 11, 10, 12], 1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
+    ws.freeze_panes = "D2"
+    w2 = wb.create_sheet("Спрос по округам")
+    w2.append(["Федеральный округ", "Заказы 30 дн", "Доля"])
+    tot = sum(d["okrugs"].values()) or 1
+    for k, v in d["okrugs"].items():
+        w2.append([k, v, round(v / tot, 3)])
+    w2.column_dimensions["A"].width = 30
+    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+    fn = f"wb_plan_{datetime.now():%Y-%m-%d}.xlsx"
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f"attachment; filename={fn}"})
+
+
 @router.get("/supply/export")
 async def export_supply_plan():
     """План поставки одним файлом: свод остатков по всем площадкам на артикул

@@ -361,6 +361,8 @@ async def get_stocks() -> list[dict]:
             "quantityFull":     qty,
             "inWayToClient":    it.get("inWayToClient") or 0,
             "inWayFromClient":  it.get("inWayFromClient") or 0,
+            "chrtId":           it.get("chrtId"),
+            "regionName":       it.get("regionName", ""),
         })
     _log.info("WB stocks-report: %d строк (%d складских позиций)", len(rows), len(items))
     return rows

@@ -47,7 +47,7 @@ _CAB_DEFAULTS = {
     "avr":    {"name": "Аврора",    "marketplaces": ["WB"],         "client": True, "mono": "АВ"},
     # свой кабинет на полном функционале (отзывы, вопросы, остатки), только WB
     "krs":    {"name": "Краше",     "marketplaces": ["WB"],         "mono": "КР",
-               "theme": ("#c2185b", "#f06292")},
+               "theme": ("#c2185b", "#f06292"), "plan_only": True},
 }
 CABINET_NAME: str = os.getenv("CABINET_NAME", "").strip() \
     or _CAB_DEFAULTS.get(CABINET, {}).get("name", CABINET)
@@ -68,6 +68,8 @@ OTHER_CABINET_MONO: str = os.getenv("OTHER_CABINET_MONO", "").strip() \
 _THEME = _CAB_DEFAULTS.get(CABINET, {}).get("theme") or ("", "")
 THEME_COLOR: str = os.getenv("THEME_COLOR", "").strip() or _THEME[0]
 THEME_COLOR2: str = os.getenv("THEME_COLOR2", "").strip() or _THEME[1] or THEME_COLOR
+# «Склад» — только планирование поставок WB (без FBS-склада, кластеров, Ozon)
+PLAN_ONLY: bool = bool(_CAB_DEFAULTS.get(CABINET, {}).get("plan_only"))
 UI_PROFILE: str = os.getenv("UI_PROFILE", "analytics" if IS_CLIENT_CABINET else "full").strip().lower()
 # DEMO_CABINET=1 — показательный кабинет клиента на выдуманных данных: ключи
 # площадок и ИИ не используются (даже если заданы), все разделы наполнены
