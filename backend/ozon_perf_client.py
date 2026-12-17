@@ -241,7 +241,8 @@ async def _generate(path: str, body: dict, tries: int = 8) -> tuple[int, object]
     st, data = 0, None
     for i in range(tries):
         st, data = await api_post(path, body)
-        if st != 429:
+        # 429 «активных запросов» — ждём очередь; «дневной лимит» — до завтра, не долбим
+        if st != 429 or "дневн" in str(data):
             break
         await asyncio.sleep(15)
     return st, data
