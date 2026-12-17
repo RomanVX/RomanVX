@@ -8130,6 +8130,7 @@ function renderGrowth() {
   const jr = (d.journal || []).slice().reverse();
   h += `<details class="gr-more mb-4"><summary>Журнал действий · ${jr.length} записей</summary><div class="gr-jr">` +
     jr.map(j => `<div><span class="dt">${j.date}</span>${j.group ? `<span class="gr-chip">${j.group}</span>` : ''}${esc(j.text)}</div>`).join('') + '</div></details>';
+  if (d.ads_error) h = `<div class="alert alert-danger py-2 mb-3"><b>Реклама не загрузилась</b> — ДРР, «к выводу» и маржа сейчас без учёта рекламы и завышены. ${esc(d.ads_error)}. Обновите страницу через пару минут.</div>` + h;
   wrap.innerHTML = h;
   // графики строим, только когда блок видим: на скрытом (ширина 0) Chart.js
   // запоминает нулевой размер и рисует столбцы кучкой у левого края

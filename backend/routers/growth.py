@@ -131,14 +131,25 @@ async def _ads(since: date, to: date) -> tuple[dict, dict, list]:
     if not pc.configured():
         return {}, {}, []
     sku_day = defaultdict(float)
+    errs = []
     try:
-        for r in await pc.orders_report(str(since), str(to)):
+        rep = await pc.orders_report(str(since), str(to))
+        if not rep:
+            errs.append("отчёт «оплата за заказ» от Ozon не получен")
+        for r in rep:
             sku_day[(r["date"][:10], r.get("art") or r.get("sku"))] += r.get("spent") or 0
     except Exception as e:
         _log.warning("growth orders_report: %s", e)
+        errs.append("отчёт «оплата за заказ»: " + str(e)[:120])
     grp_day = defaultdict(float)
     camps = defaultdict(lambda: {"spent": 0.0, "orders": 0, "orders_money": 0.0, "days": {}})
-    for r in await pc.get_daily(str(since), str(to)):
+    try:
+        daily = await pc.get_daily(str(since), str(to), strict=True)
+    except Exception as e:
+        daily = []
+        errs.append("статистика кампаний: " + str(e)[:120])
+    _state["ads_error"] = "; ".join(errs)
+    for r in daily:
         c = camps[r["id"]]
         c["title"] = r["title"]
         c["spent"] += r["spent"]; c["orders"] += r["orders"]; c["orders_money"] += r["orders_money"]
@@ -384,7 +395,8 @@ async def _build() -> dict:
             "base": {k: base[k] for k in ("start", "horizon_end", "kpi", "targets", "notes") if k in base},
             "current_week": None, "kpi_now": kpi_now, "series": [], "daily": daily, "intraday": intraday, "mom": mom,
             "groups": groups, "rows": rows,
-            "campaigns": camps, "journal": await asyncio.to_thread(_kv, _JOURNAL_KEY, [])}
+            "campaigns": camps, "ads_error": _state.get("ads_error") or "",
+            "journal": await asyncio.to_thread(_kv, _JOURNAL_KEY, [])}
 
 
 async def _build_bg():

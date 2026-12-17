@@ -91,6 +91,11 @@ def _num(v) -> float:
 
 
 async def get_phrases(campaign_ids: list[str], date_from: str, date_to: str) -> list[dict]:
+    async with _lock():
+        return await _get_phrases(campaign_ids, date_from, date_to)
+
+
+async def _get_phrases(campaign_ids: list[str], date_from: str, date_to: str) -> list[dict]:
     """Отчёт по поисковым фразам (async): заказать → дождаться → скачать ZIP
     из CSV по каждой кампании → распарсить. Только SKU/search-promo кампании.
 
@@ -100,7 +105,7 @@ async def get_phrases(campaign_ids: list[str], date_from: str, date_to: str) -> 
     import zipfile
     import csv as _csv
 
-    st, data = await api_post("/api/client/statistics/phrases", {
+    st, data = await _generate("/api/client/statistics/phrases", {
         "campaigns": [str(c) for c in campaign_ids],
         "dateFrom": date_from, "dateTo": date_to})
     if st != 200 or not isinstance(data, dict) or not data.get("UUID"):
@@ -171,28 +176,37 @@ async def get_phrases(campaign_ids: list[str], date_from: str, date_to: str) -> 
     return out
 
 
+_DAILY_MAX_DAYS = 60   # Ozon: «max statistics period: 62 days» — режем с запасом
+
+
 async def get_daily(date_from: str, date_to: str, *, strict: bool = False) -> list[dict]:
     """Ежедневная статистика по кампаниям: показы, клики, расход, заказы,
-    выручка. Один вызов даёт все кампании за период."""
-    st, data = await api_get("/api/client/statistics/daily/json",
-                             {"dateFrom": date_from, "dateTo": date_to})
-    if st != 200 or not isinstance(data, dict):
-        _log.warning("Ozon Perf daily: HTTP %s %s", st, str(data)[:200])
-        if strict:
-            raise RuntimeError(f"Ozon Performance daily HTTP {st}")
-        return []
+    выручка (включая «оплату за заказ»). Ozon отдаёт максимум 62 дня за запрос,
+    поэтому длинный период запрашиваем кусками и склеиваем."""
+    from datetime import date as _d, timedelta as _td
+    d0, d1 = _d.fromisoformat(date_from[:10]), _d.fromisoformat(date_to[:10])
     out = []
-    for r in data.get("rows") or []:
-        out.append({
-            "id": str(r.get("id") or ""),
-            "title": r.get("title") or "",
-            "date": (r.get("date") or "")[:10],
-            "views": int(_num(r.get("views"))),
-            "clicks": int(_num(r.get("clicks"))),
-            "spent": _num(r.get("moneySpent")),
-            "orders": int(_num(r.get("orders"))),
-            "orders_money": _num(r.get("ordersMoney")),
-        })
+    while d0 <= d1:
+        e = min(d1, d0 + _td(days=_DAILY_MAX_DAYS - 1))
+        st, data = await api_get("/api/client/statistics/daily/json",
+                                 {"dateFrom": d0.isoformat(), "dateTo": e.isoformat()})
+        if st != 200 or not isinstance(data, dict):
+            _log.warning("Ozon Perf daily %s..%s: HTTP %s %s", d0, e, st, str(data)[:200])
+            if strict:
+                raise RuntimeError(f"Ozon Performance daily HTTP {st}")
+            return []          # частичные данные хуже пустых: занизят расход
+        for r in data.get("rows") or []:
+            out.append({
+                "id": str(r.get("id") or ""),
+                "title": r.get("title") or "",
+                "date": (r.get("date") or "")[:10],
+                "views": int(_num(r.get("views"))),
+                "clicks": int(_num(r.get("clicks"))),
+                "spent": _num(r.get("moneySpent")),
+                "orders": int(_num(r.get("orders"))),
+                "orders_money": _num(r.get("ordersMoney")),
+            })
+        d0 = e + _td(days=1)
     return out
 
 
@@ -207,6 +221,31 @@ async def get_daily(date_from: str, date_to: str, *, strict: bool = False) -> li
 #  • POST /api/client/statistic/orders/generate {from, to} → UUID → CSV
 #    «Отчёт по заказам» (оплата за заказ): дата, SKU, Артикул, кол-во,
 #    стоимость продажи, ставка, расход.
+
+# Ozon держит максимум 1 активный отчёт на аккаунт («Превышен лимит активных
+# запросов (максимум 1)», HTTP 429). Все отчёты идут через одну очередь, а на 429
+# ждём и повторяем: параллельные экраны дашборда иначе выбивают друг друга.
+_report_lock = None
+
+
+def _lock():
+    import asyncio
+    global _report_lock
+    if _report_lock is None:
+        _report_lock = asyncio.Lock()
+    return _report_lock
+
+
+async def _generate(path: str, body: dict, tries: int = 8) -> tuple[int, object]:
+    import asyncio
+    st, data = 0, None
+    for i in range(tries):
+        st, data = await api_post(path, body)
+        if st != 429:
+            break
+        await asyncio.sleep(15)
+    return st, data
+
 
 async def _wait_report(uuid: str, tries: int = 45) -> bool:
     import asyncio
@@ -228,15 +267,16 @@ async def sku_stats(campaign_ids: list[str], date_from: str, date_to: str) -> di
     ids = [str(c) for c in campaign_ids]
     for i in range(0, len(ids), 10):
         batch = ids[i:i + 10]
-        st, data = await api_post("/api/client/statistics/json", {
-            "campaigns": batch, "dateFrom": date_from, "dateTo": date_to, "groupBy": "NO_GROUP_BY"})
-        uuid = data.get("UUID") if isinstance(data, dict) else None
-        if st != 200 or not uuid:
-            _log.warning("Ozon Perf sku stats: HTTP %s %s", st, str(data)[:200])
-            continue
-        if not await _wait_report(uuid):
-            continue
-        st, rep = await api_get("/api/client/statistics/report", {"UUID": uuid})
+        async with _lock():
+            st, data = await _generate("/api/client/statistics/json", {
+                "campaigns": batch, "dateFrom": date_from, "dateTo": date_to, "groupBy": "NO_GROUP_BY"})
+            uuid = data.get("UUID") if isinstance(data, dict) else None
+            if st != 200 or not uuid:
+                _log.warning("Ozon Perf sku stats: HTTP %s %s", st, str(data)[:200])
+                continue
+            if not await _wait_report(uuid):
+                continue
+            st, rep = await api_get("/api/client/statistics/report", {"UUID": uuid})
         if st != 200 or not isinstance(rep, dict):
             continue
         for cid, v in rep.items():
@@ -257,15 +297,16 @@ async def orders_report(date_from: str, date_to: str) -> list[dict]:
     """Заказы «оплата за заказ» (Продвижение в поиске) по товарам за период."""
     import csv as _csv
     import io
-    st, data = await api_post("/api/client/statistic/orders/generate", {
-        "from": f"{date_from}T00:00:00Z", "to": f"{date_to}T23:59:59Z"})
-    uuid = data.get("UUID") if isinstance(data, dict) else None
-    if st != 200 or not uuid or not await _wait_report(uuid):
-        _log.warning("Ozon Perf orders report: HTTP %s %s", st, str(data)[:200])
-        return []
-    async with httpx.AsyncClient(timeout=120) as c:
-        r = await c.get(f"{BASE}/api/client/statistics/report", headers=await _headers(),
-                        params={"UUID": uuid})
+    async with _lock():
+        st, data = await _generate("/api/client/statistic/orders/generate", {
+            "from": f"{date_from}T00:00:00Z", "to": f"{date_to}T23:59:59Z"})
+        uuid = data.get("UUID") if isinstance(data, dict) else None
+        if st != 200 or not uuid or not await _wait_report(uuid):
+            _log.warning("Ozon Perf orders report: HTTP %s %s", st, str(data)[:200])
+            return []
+        async with httpx.AsyncClient(timeout=120) as c:
+            r = await c.get(f"{BASE}/api/client/statistics/report", headers=await _headers(),
+                            params={"UUID": uuid})
     if r.status_code != 200:
         return []
     text = r.content.decode("utf-8-sig", errors="replace")
