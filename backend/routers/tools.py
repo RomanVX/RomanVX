@@ -4058,6 +4058,24 @@ async def get_wb_plan(days: int = Query(default=30)):
         return {"items": [], "error": str(e)[:200]}
 
 
+@router.get("/losses")
+async def get_losses(period: int = Query(default=90), refresh: int = Query(default=0)):
+    """«Где теряем деньги»: P&L по артикулам и размерам из TrueStats (см. truestats.py).
+    period, а не days: fetchJSON сам дописывает глобальный days из фильтра шапки."""
+    days = period
+    import truestats
+    if not truestats.enabled():
+        return {"enabled": False}
+    try:
+        return await truestats.losses(days, bool(refresh))
+    except Exception as e:
+        _log.error("losses: %s", e)
+        old = truestats.cached(days)
+        if old:
+            return {**old, "warning": "TrueStats не ответил, показан прошлый расчёт: " + str(e)[:160]}
+        return {"enabled": True, "items": [], "error": str(e)[:200]}
+
+
 @router.get("/wbplan/export")
 async def export_wb_plan(days: int = Query(default=30)):
     """План поставки WB в Excel: артикул × размер — остаток, заказы, скорость, дни, везти."""

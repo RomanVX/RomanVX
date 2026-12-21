@@ -164,6 +164,12 @@ function applyMarketplaces() {
       if ((el.getAttribute('onclick') || '').includes("goNavTool('toolsoz'")) hide(el);
     });
   }
+  if (_cab.truestats) {
+    // TrueStats подключён: «Где теряем деньги» — первым пунктом «Аналитики»
+    ['navLosses', 'toolLosses'].forEach(id => { const el = document.getElementById(id); if (el) { el.hidden = false; el.style.display = ''; } });
+    const at = document.querySelector('#navAnalytics .mp-menu-title');
+    if (at) at.setAttribute('onclick', "goNavTool('tools','losses','navAnalytics')");
+  }
   if (_cab.plan_only) {
     // «Склад» — одна вкладка: планирование поставок; операционку не показываем
     document.querySelectorAll('#navWarehouse .mp-menu-drop a').forEach(el => { if (el.id !== 'navWbplan') hide(el); });
@@ -3913,6 +3919,7 @@ const _TOOL_HINTS = {
   whstocks: 'Остатки WB по складам и сколько денег заморожено в стоке (по себестоимости)',
   geo: 'Откуда → куда едут заказы WB: склад отгрузки (FBO/FBS) × округ и регион покупателя',
   wbplan: 'Что и сколько везти на WB: остаток по размерам и странам, скорость заказов, на сколько дней хватит, спрос по округам',
+  losses: 'Где теряем деньги: прибыль по артикулам и размерам из TrueStats — куда уходит цена штуки, выкуп, логистика, реклама',
   wbfunnel: 'Воронка WB по каждому артикулу: переходы в карточку → корзина → заказ → выкуп, конверсии и сравнение с прошлым периодом',
 };
 
@@ -3920,7 +3927,7 @@ function setTool(t) {
   if (_toolActive === t) return;
   _demoHide();
   _toolActive = t;
-  ['Prod', 'Clusters', 'Adv', 'Niche', 'Nichecalc', 'Visuals', 'Margin', 'Newprod', 'Competitors', 'Whstocks', 'Wbfunnel', 'Geo', 'Wbplan'].forEach(k => {
+  ['Prod', 'Clusters', 'Adv', 'Niche', 'Nichecalc', 'Visuals', 'Margin', 'Newprod', 'Competitors', 'Whstocks', 'Wbfunnel', 'Geo', 'Wbplan', 'Losses'].forEach(k => {
     document.getElementById('tool' + k)?.classList.toggle('active', k.toLowerCase() === t);
   });
   const hint = document.getElementById('toolHint');
@@ -3934,14 +3941,14 @@ function reloadTool() {
      nichecalc: () => renderNicheForm(), visuals: () => renderVisualsForm(),
      margin: () => loadMargin(true), newprod: () => loadNewprod(true), competitors: () => loadCompetitors(true),
      whstocks: () => loadWhStocks(true), geo: () => loadGeo(true),
-     wbfunnel: () => loadWbFunnel(true), wbplan: () => loadWbPlan(true) })[_toolActive]();
+     wbfunnel: () => loadWbFunnel(true), wbplan: () => loadWbPlan(true), losses: () => loadLosses(true) })[_toolActive]();
 }
 function loadTools() {
   ({ prod: loadProductolog, clusters: loadClusters, adv: loadAdv,
      niche: loadDemand, nichecalc: renderNicheForm,
      visuals: renderVisualsForm, margin: loadMargin, newprod: loadNewprod,
      competitors: loadCompetitors, whstocks: loadWhStocks,
-     wbfunnel: loadWbFunnel, geo: loadGeo, wbplan: loadWbPlan })[_toolActive]();
+     wbfunnel: loadWbFunnel, geo: loadGeo, wbplan: loadWbPlan, losses: loadLosses })[_toolActive]();
 }
 
 // ── Воронка WB (nm-report) ───────────────────────────────────────────────────
@@ -4131,6 +4138,153 @@ function renderWbPlan() {
   });
   html += `</tbody></table></div></div></div>
   <div class="small text-secondary mt-2">Обновлено ${esc(d.updated || '')}. ${esc(d.note || '')} «Везти» = скорость × ${d.target_days} дн − остаток − в поставках. Нажмите на артикул — раскроются размеры.</div>`;
+  wrap.innerHTML = html;
+}
+
+// ── Где теряем деньги (TrueStats) ────────────────────────────────────────────
+// P&L по артикулам и размерам из TrueStats: куда уходит выручка с проданной
+// штуки, какие артикулы/размеры в минусе и почему (выкуп, логистика, реклама,
+// себестоимость). Бэкенд: /api/tools/losses → truestats.py.
+let _ls = null, _lsDays = 90, _lsFilter = 'all', _lsQ = '', _lsSort = { k: 'profit', dir: 1 };
+const _lsOpen = new Set();
+const _LS_COLORS = { commission: '#94a3b8', logistics: '#f97316', costOfSales: '#8b5cf6', advertisingExpense: '#0ea5e9',
+  tax: '#eab308', storage: '#14b8a6', otherDeduction: '#a8a29e', expense: '#ec4899', fines: '#78716c', acceptanceSum: '#cbd5e1' };
+const _LS_VERDICT = { loss: ['в минусе', 'danger'], thin: ['маржа < 5%', 'warning'], ok: ['в плюсе', 'success'],
+  dead: ['без продаж', 'secondary'], none: ['—', 'secondary'] };
+
+async function loadLosses(refresh) {
+  const wrap = document.getElementById('toolsWrap');
+  if (!wrap || _toolActive !== 'losses') return;
+  if (_ls && !refresh && _ls.days === _lsDays) { renderLosses(); return; }
+  wrap.innerHTML = '<div class="text-center text-secondary py-4"><span class="spinner-border me-2"></span>Загружаем данные из TrueStats…</div>';
+  try {
+    _ls = await fetchJSON('/api/tools/losses?period=' + _lsDays + (refresh ? '&refresh=1' : ''), 120000);
+    renderLosses();
+  } catch (e) {
+    wrap.innerHTML = `<div class="alert alert-danger mt-2">Ошибка: ${esc(e.message)}</div>`;
+  }
+}
+function setLsDays(d) { _lsDays = d; loadLosses(false); }
+function setLsFilter(f) { _lsFilter = f; renderLosses(); }
+function setLsSort(k) { _lsSort = _lsSort.k === k ? { k, dir: -_lsSort.dir } : { k, dir: k === 'art' ? 1 : (k === 'profit' || k === 'marginality' || k === 'unit_profit' || k === 'averageRedemption') ? 1 : -1 }; renderLosses(); }
+function toggleLs(nm) { _lsOpen.has(nm) ? _lsOpen.delete(nm) : _lsOpen.add(nm); renderLosses(); }
+
+// полоска «куда уходит цена одной штуки»
+function _lsBar(pu, costs, h) {
+  const price = pu.price || 0;
+  if (price <= 0) return '';
+  let segs = costs.map(c => ({ k: c.k, t: c.t, v: pu[c.k] || 0 })).filter(s => s.v > 0);
+  const profit = pu.profit || 0;
+  const total = Math.max(price, segs.reduce((s, x) => s + x.v, 0));
+  let html = `<div style="display:flex;height:${h || 18}px;border-radius:4px;overflow:hidden;gap:2px;background:var(--surface-3,#eee)">`;
+  segs.forEach(s => { html += `<div title="${esc(s.t)}: ${fmt(s.v)} ₽ (${(s.v / price * 100).toFixed(0)}% цены)" style="width:${(s.v / total * 100).toFixed(2)}%;background:${_LS_COLORS[s.k] || '#999'}"></div>`; });
+  if (profit > 0) html += `<div title="Прибыль: ${fmt(profit)} ₽" style="width:${(profit / total * 100).toFixed(2)}%;background:#16a34a"></div>`;
+  return html + '</div>';
+}
+
+function renderLosses() {
+  if (_toolActive !== 'losses') return;
+  const wrap = document.getElementById('toolsWrap');
+  const d = _ls;
+  if (!wrap || !d) return;
+  if (d.enabled === false) { wrap.innerHTML = '<div class="alert alert-secondary">TrueStats не подключён к этому кабинету.</div>'; return; }
+  if (d.error) { wrap.innerHTML = `<div class="alert alert-warning">⚠ ${esc(d.error)}</div>`; return; }
+  const b = d.brand || {}, pu = b.per_unit || {}, costs = d.costs || [];
+  const card = (h, v, sub) => `<div class="metric-card"><div class="mc-head">${h}</div><div class="mc-val">${v}</div>${sub ? `<div class="mc-sub small">${sub}</div>` : ''}</div>`;
+  const red = v => v < 0 ? 'text-danger' : '';
+  const d1 = (d.date_from || '').split('-').reverse().join('.'), d2 = (d.date_to || '').split('-').reverse().join('.');
+  let html = `<div class="d-flex gap-2 flex-wrap mb-2 align-items-center">
+    <span class="small text-secondary">Период</span>
+    ${[30, 90, 180, 365].map(n => `<button class="btn btn-sm ${n === d.days ? 'btn-primary' : 'btn-outline-secondary'}" onclick="setLsDays(${n})">${n} дн</button>`).join('')}
+    <span class="small text-secondary ms-2">${d1} – ${d2} · данные TrueStats, расчёт ${esc(d.built || '')}</span>
+  </div>
+  ${d.warning ? `<div class="alert alert-warning py-1 small">${esc(d.warning)}</div>` : ''}
+  <div class="d-flex gap-3 flex-wrap mb-3">
+    ${card('Продажи', fmtRub(b.sales), `${fmt(b.totalSales)} шт по ${fmt(pu.price)} ₽ (после СПП)`)}
+    ${card('Прибыль', `<span class="${red(b.profit)}">${fmtRub(b.profit)}</span>`, `маржа ${fmt(b.marginality, 1)}% · ${fmt(pu.profit)} ₽ со штуки`)}
+    ${card('Выкуп', fmt(b.averageRedemption, 1) + '%', `заказов ${fmt(b.ordersCount)} · продано ${fmt(b.salesCount)} · вернулось ${fmt(b.returnsCount)}`)}
+    ${card('Логистика на штуку', fmtRub(pu.logistics), `${fmt((b.share || {}).logistics, 1)}% продаж — вместе с доставкой невыкупов`)}
+    ${card('Убыточные артикулы', `<span class="text-danger">${d.n_loss}</span>`, `потеряли ${fmtRub(-d.lost)}, прибыльные заработали ${fmtRub(d.earned)}`)}
+  </div>`;
+  // водопад одной штуки
+  html += `<div class="card border-0 bg-card mb-3"><div class="card-body py-2">
+    <div class="small fw-semibold mb-2">Куда уходит цена одной проданной штуки — ${fmt(pu.price)} ₽</div>
+    ${_lsBar(pu, costs, 22)}
+    <div class="d-flex flex-wrap gap-3 mt-2 small">${costs.filter(c => (pu[c.k] || 0) > 0).map(c => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${_LS_COLORS[c.k]}"></span> ${esc(c.t)} <b>${fmt(pu[c.k])} ₽</b> <span class="text-secondary">${(pu[c.k] / pu.price * 100).toFixed(0)}%</span></span>`).join('')}
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#16a34a"></span> Прибыль <b class="${red(pu.profit)}">${fmt(pu.profit)} ₽</b></span></div>
+    ${b.advertisingExpenseBonus > 0 ? `<div class="small text-secondary mt-1">Ещё ${fmtRub(b.advertisingExpenseBonus)} рекламы оплачено бонусами WB — в прибыль не входит, как и в TrueStats.</div>` : ''}
+  </div></div>`;
+  // по месяцам + по категориям
+  const ms = d.months || [];
+  html += `<div class="row g-3 mb-3"><div class="col-lg-7"><div class="card border-0 bg-card h-100"><div class="card-body py-2">
+    <div class="small fw-semibold mb-2">По месяцам (весь кабинет)</div><div class="table-responsive">
+    <table class="table table-sm mb-0 text-nowrap" style="font-size:.8rem"><thead><tr><th>Месяц</th><th class="text-end">Заказы</th><th class="text-end">Продано</th><th class="text-end">Продажи</th><th class="text-end">Прибыль</th><th class="text-end">Маржа</th><th class="text-end">Выкуп</th><th class="text-end">Логист./шт</th><th class="text-end">Логист. %</th></tr></thead><tbody>
+    ${ms.slice().reverse().map(m => `<tr><td>${esc(m.month.split('-').reverse().join('.'))}${m.days < 28 ? ` <span class="text-secondary">(${m.days} дн)</span>` : ''}</td>
+      <td class="text-end">${fmt(m.ordersCount)}</td><td class="text-end">${fmt(m.totalSales)}</td><td class="text-end">${fmt(m.sales / 1000)} т</td>
+      <td class="text-end ${red(m.profit)}">${fmt(m.profit / 1000)} т</td><td class="text-end ${red(m.marginality)}">${fmt(m.marginality, 1)}%</td>
+      <td class="text-end">${fmt(m.averageRedemption, 0)}%</td><td class="text-end">${fmt(m.averageLogisticsCost)} ₽</td><td class="text-end">${fmt(m.logistics_share, 0)}%</td></tr>`).join('')}
+    </tbody></table></div></div></div></div>
+    <div class="col-lg-5"><div class="card border-0 bg-card h-100"><div class="card-body py-2">
+    <div class="small fw-semibold mb-2">По категориям за период</div>
+    <table class="table table-sm mb-0" style="font-size:.8rem"><thead><tr><th>Категория</th><th class="text-end">Продажи</th><th class="text-end">Прибыль</th><th class="text-end">Маржа</th><th class="text-end">Выкуп</th><th class="text-end">Логист./шт</th></tr></thead><tbody>
+    ${(d.subjects || []).filter(g => g.sales > 0 || g.profit).map(g => `<tr><td>${esc(g.subject)} <span class="text-secondary">${g.n}</span></td><td class="text-end">${fmt(g.sales / 1000)} т</td>
+      <td class="text-end ${red(g.profit)}">${fmt(g.profit / 1000)} т</td><td class="text-end ${red(g.marginality)}">${fmt(g.marginality, 1)}%</td>
+      <td class="text-end">${fmt(g.buyout, 0)}%</td><td class="text-end">${fmt(g.logistics_unit)} ₽</td></tr>`).join('')}
+    </tbody></table></div></div></div></div>`;
+  // таблица артикулов
+  const q = _lsQ.trim().toLowerCase();
+  let items = (d.items || []).filter(x => !q || x.art.toLowerCase().includes(q) || (x.title || '').toLowerCase().includes(q) || x.nm.includes(q));
+  if (_lsFilter !== 'all') items = items.filter(x => _lsFilter === 'bad' ? (x.verdict === 'loss' || x.verdict === 'thin') : x.verdict === _lsFilter);
+  const val = (x, k) => k === 'art' ? x.art : k === 'unit_profit' ? ((x.per_unit || {}).profit || 0) : k === 'unit_log' ? ((x.per_unit || {}).logistics || 0)
+    : k === 'ads' ? ((x.share || {}).advertisingExpense || 0) : (x[k] || 0);
+  items = items.slice().sort((a, b2) => { const A = val(a, _lsSort.k), B = val(b2, _lsSort.k); return (typeof A === 'string' ? A.localeCompare(B) : A - B) * _lsSort.dir; });
+  const cnt = f => (d.items || []).filter(x => f === 'all' ? true : f === 'bad' ? (x.verdict === 'loss' || x.verdict === 'thin') : x.verdict === f).length;
+  html += `<div class="d-flex gap-2 flex-wrap mb-2 align-items-center">
+    <span class="small fw-semibold me-1">Артикулы</span>
+    ${[['all', 'все'], ['loss', 'в минусе'], ['bad', 'минус + маржа < 5%'], ['dead', 'без продаж']].map(([k, l]) => `<button class="btn btn-sm ${k === _lsFilter ? 'btn-primary' : 'btn-outline-secondary'}" onclick="setLsFilter('${k}')">${l} <span class="opacity-75">${cnt(k)}</span></button>`).join('')}
+    <input class="form-control form-control-sm ms-2" style="width:220px" placeholder="Артикул, название или nm" value="${esc(_lsQ)}" onchange="_lsQ=this.value;renderLosses()">
+  </div>`;
+  const TH = (k, lab, title) => `<th class="text-end" style="cursor:pointer;user-select:none" title="${title || 'Сортировать'}" onclick="setLsSort('${k}')">${lab}${_lsSort.k === k ? (_lsSort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  const chips = fl => (fl || []).map(f => `<span class="badge rounded-pill text-bg-light border fw-normal me-1" style="font-size:.72rem">${esc(f.t)}</span>`).join('');
+  const verdict = v => { const [t, c] = _LS_VERDICT[v] || _LS_VERDICT.none; return `<span class="badge text-bg-${c}" style="font-size:.7rem">${t}</span>`; };
+  const cells = x => {
+    const p = x.per_unit || {};
+    return `<td class="text-end">${fmt(x.totalSales)}</td><td class="text-end">${fmt(x.sales / 1000)} т</td>
+      <td class="text-end fw-bold ${red(x.profit)}">${fmt(x.profit / 1000, Math.abs(x.profit) < 10000 ? 1 : 0)} т</td>
+      <td class="text-end ${red(x.marginality)}">${x.sales ? fmt(x.marginality, 1) + '%' : '—'}</td>
+      <td class="text-end ${red(p.profit || 0)}">${x.totalSales > 0 ? fmt(p.profit) + ' ₽' : '—'}</td>
+      <td class="text-end">${x.salesCount + x.returnsCount > 0 ? fmt(x.averageRedemption, 0) + '%' : '—'}</td>
+      <td class="text-end">${x.totalSales > 0 ? fmt(p.logistics) + ' ₽' : '—'}</td>
+      <td class="text-end">${x.sales ? fmt(x.advertisingExpense / x.sales * 100, 0) + '%' : '—'}</td>
+      <td class="text-end">${fmt(x.stockBalance)}</td>`;
+  };
+  html += `<div class="card border-0 bg-card"><div class="card-body p-0"><div class="table-responsive" style="max-height:70vh">
+    <table class="table table-sm align-middle mb-0 text-nowrap" style="font-size:.83rem"><thead><tr>
+    <th style="position:sticky;left:0;background:var(--t-sticky);z-index:2;cursor:pointer" onclick="setLsSort('art')">Артикул / размер</th>
+    <th>Итог</th>${TH('totalSales', 'Продано', 'Продажи минус возвраты, шт')}${TH('sales', 'Продажи', 'По цене после СПП')}${TH('profit', 'Прибыль')}${TH('marginality', 'Маржа')}
+    ${TH('unit_profit', 'Прибыль/шт')}${TH('averageRedemption', 'Выкуп')}${TH('unit_log', 'Логист./шт', 'Вся логистика (и невыкупов) на одну проданную штуку')}
+    ${TH('ads', 'Реклама', 'Реклама деньгами, % продаж')}${TH('stockBalance', 'Остаток')}<th style="min-width:260px">Почему</th></tr></thead><tbody>`;
+  items.forEach(x => {
+    const open = _lsOpen.has(x.nm);
+    html += `<tr style="cursor:pointer" onclick="toggleLs('${x.nm}')">
+      <td style="position:sticky;left:0;background:var(--t-sticky);padding:4px 10px"><div class="d-flex align-items-center gap-2">
+        <span>${x.sizes && x.sizes.length ? (open ? '▾' : '▸') : '&nbsp;'}</span>
+        ${x.photo ? `<img src="${esc(x.photo)}" loading="lazy" style="width:30px;height:40px;object-fit:cover;border-radius:3px">` : ''}
+        <div><code style="color:var(--val-soft)">${esc(x.art)}</code><div class="small text-secondary" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">${esc(x.subject)} · ${esc((x.title || '').slice(0, 40))}</div></div></div></td>
+      <td>${verdict(x.verdict)}</td>${cells(x)}<td style="white-space:normal">${chips(x.flags)}</td></tr>`;
+    if (open) {
+      html += `<tr><td colspan="12" style="padding:4px 12px 8px 50px;background:var(--surface-2,transparent)"><div class="small text-secondary mb-1">Цена штуки ${fmt((x.per_unit || {}).price)} ₽ → ${costs.filter(c => ((x.per_unit || {})[c.k] || 0) > 0).map(c => `${esc(c.t.toLowerCase())} ${fmt(x.per_unit[c.k])}`).join(' · ')} → прибыль <b class="${red((x.per_unit || {}).profit)}">${fmt((x.per_unit || {}).profit)} ₽</b></div>
+        <div style="max-width:620px">${_lsBar(x.per_unit || {}, costs, 12)}</div></td></tr>`;
+      (x.sizes || []).forEach(z => {
+        html += `<tr class="small"><td style="position:sticky;left:0;background:var(--t-sticky);padding:3px 10px 3px 50px">размер <b>${esc(z.size)}</b></td>
+          <td>${verdict(z.verdict)}</td>${cells(z)}<td style="white-space:normal">${chips(z.flags)}</td></tr>`;
+      });
+    }
+  });
+  html += `</tbody></table></div></div></div>
+  <div class="small text-secondary mt-2">Прибыль — как в TrueStats: продажи после СПП минус комиссия WB, логистика, себестоимость, реклама деньгами, налог, хранение, прочие удержания, операционные расходы.
+  «Почему»: выкуп ниже среднего по бренду больше чем на 5 п.п., логистика или себестоимость заметно выше средней доли, реклама больше 15% продаж. У размеров сравнение — со своим артикулом.
+  Нажмите на артикул — раскроются размеры и разложение цены одной штуки.</div>`;
   wrap.innerHTML = html;
 }
 

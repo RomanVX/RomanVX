@@ -689,7 +689,8 @@ def get_cabinet():
            "ai": bool(__import__("config").ANTHROPIC_API_KEY),
            "feedback_write": __import__("routers.feedback", fromlist=["write_allowed"]).write_allowed(),
            "demo_client": _cfg_demo(),
-           "plan_only": __import__("config").PLAN_ONLY}
+           "plan_only": __import__("config").PLAN_ONLY,
+           "truestats": __import__("truestats").enabled()}
     import catalog_auto
     if catalog_auto.enabled():
         out["group_order"] = catalog_auto.group_order()
