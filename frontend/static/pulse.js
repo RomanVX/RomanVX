@@ -237,6 +237,8 @@ function renderOnec() {
 function _onecDetail(r, w) {
   const ents = r.entities || [];
   const warn = [];
+  if (!r.ads_error && !(r.ads_window || {}).sum && (r.deductions || []).length)
+    warn.push('Не нашлись списания по кампаниям, равные строке удержания отчёта, — реклама по юрлицам не разнесена. Отметьте вид удержаний вручную или нажмите «Обновить из WB».');
   if (r.ads_error) warn.push('Реклама по кампаниям не загрузилась: ' + esc(r.ads_error) + ' — нажмите «Обновить из WB».');
   if (r.promo_total && !r.promo_ded) warn.push(`Списания по кампаниям ${_ocM(r.promo_total)} ₽ не нашлись среди удержаний отчёта — отметьте строку рекламы вручную ниже.`);
   if (r.promo_ded && r.promo_total && Math.abs(r.promo_ded - r.promo_total) >= 1) warn.push(`Строка рекламы в отчёте ${_ocM(r.promo_ded)} ₽, списания по кампаниям ${_ocM(r.promo_total)} ₽ — разнесено пропорционально.`);
@@ -258,6 +260,7 @@ function _onecDetail(r, w) {
       <tbody>${cols}</tbody></table>
     ${ded ? `<div class="pl-h oc-dh">Удержания в отчёте WB <span>реклама WB Продвижение делится по кампаниям; WB Медиа и прочие удержания — укажите юрлицо</span></div>
       <table class="oc-t oc-ded"><tbody>${ded}</tbody></table>` : ''}
+    ${(r.ads_window || {}).sum ? `<div class="oc-foot">Реклама WB Продвижение: списания по кампаниям ${_ocD(r.ads_window.from)}–${_ocD(r.ads_window.to)} (${esc(r.ads_window.types.join(', '))}) — ${_ocM(r.ads_window.sum)} ₽, совпадает со строкой удержания отчёта.</div>` : ''}
     <div class="oc-foot">Отчёт WB загружен ${esc((r.loaded_at || '').replace('T', ' ').slice(0, 16))} UTC ·
       <a href="#" onclick="onecLoad('${w.pfrom}','${w.pto}');return false">Обновить из WB</a></div>`;
 }

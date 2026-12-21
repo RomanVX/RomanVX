@@ -137,30 +137,63 @@ def _nm_brands(pfrom: str, pto: str) -> dict:
 
 
 async def fetch_ads(pfrom: str, pto: str) -> dict:
-    """Списания за рекламу (/adv/v1/upd) за неделю по кампаниям + бренды артикулов кампаний."""
+    """Списания за рекламу (/adv/v1/upd) с запасом вокруг недели + бренды артикулов кампаний.
+    Какие списания WB включил в «Удержание» недели, подбирается в compute() по сумме."""
     import advert_client as ac
-    recs = await ac._get("/adv/v1/upd", {"from": pfrom, "to": pto})
-    recs = recs if isinstance(recs, list) else []
-    camps: dict = {}
+    d0 = date.fromisoformat(pfrom) - timedelta(days=21)
+    d1 = date.fromisoformat(pto) + timedelta(days=7)
+    recs: list = []
+    cur = d0
+    while cur <= d1:
+        end = min(cur + timedelta(days=30), d1)
+        data = await ac._get("/adv/v1/upd", {"from": cur.isoformat(), "to": end.isoformat()})
+        recs += data if isinstance(data, list) else []
+        cur = end + timedelta(days=1)
+        await asyncio.sleep(1)
+    out, ids = [], set()
     for r in recs:
         aid = int(r.get("advertId") or 0)
-        c = camps.setdefault(aid, {"id": aid, "name": r.get("campName") or "", "by_type": {}, "n": 0})
-        pt = str(r.get("paymentType") or "")
-        c["by_type"][pt] = round(c["by_type"].get(pt, 0.0) + _f(r.get("updSum")), 2)
-        c["n"] += 1
-    ids = [a for a in camps if a]
-    meta = await ac.get_campaigns_meta(ids) if ids else {}
+        ids.add(aid)
+        out.append({"a": aid, "n": str(r.get("updNum") or ""), "t": str(r.get("updTime") or "")[:19],
+                    "s": round(_f(r.get("updSum")), 2), "p": str(r.get("paymentType") or ""),
+                    "c": r.get("campName") or ""})
+    ids.discard(0)
+    meta = await ac.get_campaigns_meta(sorted(ids)) if ids else {}
     nmb = await asyncio.to_thread(_nm_brands, pfrom, pto)
-    for aid, c in camps.items():
-        nms = (meta.get(aid) or {}).get("nms") or []
+    camps = {}
+    for aid in ids:
         br: dict = {}
-        for nm in nms:
+        for nm in (meta.get(aid) or {}).get("nms") or []:
             b = nmb.get(int(nm), "")
             br[b] = br.get(b, 0) + 1
-        c["brands"] = br
-        if not c["name"]:
-            c["name"] = (meta.get(aid) or {}).get("name") or ""
-    return {"campaigns": list(camps.values()), "loaded_at": datetime.utcnow().isoformat(timespec="seconds")}
+        camps[str(aid)] = {"name": (meta.get(aid) or {}).get("name") or "", "brands": br}
+    return {"records": out, "camps": camps, "loaded_at": datetime.utcnow().isoformat(timespec="seconds")}
+
+
+def _ads_match(ads: dict, pfrom: str, targets: list) -> tuple[dict, dict]:
+    """Подбор окна списаний, сумма которого равна строке «Удержание» отчёта.
+    → ({advertId: сумма}, описание окна)."""
+    recs = ads.get("records") or []
+    if not recs:
+        return {}, {}
+    p0 = date.fromisoformat(pfrom)
+    types = sorted({r["p"] for r in recs})
+    tsets = [[t for t in types if "баланс" in t.lower()], [t for t in types if "баланс" in t.lower() or "сч" in t.lower()],
+             [t for t in types if "бонус" not in t.lower() and "кэшб" not in t.lower()]]
+    for ts in tsets:
+        if not ts:
+            continue
+        for shift in [0, -7, 7, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6, -14]:
+            a, b = p0 + timedelta(days=shift), p0 + timedelta(days=shift + 6)
+            sel = [r for r in recs if r["p"] in ts and a.isoformat() <= r["t"][:10] <= b.isoformat()]
+            tot = round(sum(r["s"] for r in sel), 2)
+            for t in targets:
+                if tot and abs(tot - t) < 1.0:
+                    by: dict = {}
+                    for r in sel:
+                        by[str(r["a"])] = by.get(str(r["a"]), 0.0) + r["s"]
+                    return by, {"from": a.isoformat(), "to": b.isoformat(), "types": ts, "sum": tot}
+    return {}, {}
 
 
 def _is_cash(pt: str) -> bool:
@@ -272,24 +305,27 @@ def compute(pfrom: str, pto: str) -> dict:
                     t[x] += m.get(x, 0.0)
             if brand not in brands_rows.setdefault(k, {}):
                 brands_rows[k][brand] = data["nrows"].get(brand, 0)
-    # реклама по кампаниям (списания с баланса) → юрлица
+    # реклама по кампаниям → юрлица: окно списаний, равное строке «Удержание» отчёта
+    targets = [d["amount"] for d in data.get("deductions") or [] if d["amount"] > 0
+               and (adj.get(d["srid"]) or {}).get("kind") in (None, "promo")]
+    by_camp, window = _ads_match(ads, pfrom, targets)
     promo_by: dict = {}
     mixed, unmapped = [], []
     promo_total = 0.0
-    for c in ads.get("campaigns") or []:
-        amt = sum(v for pt, v in c["by_type"].items() if _is_cash(pt))
+    for aid, amt in by_camp.items():
         if not amt:
             continue
         promo_total += amt
+        c = (ads.get("camps") or {}).get(aid) or {"name": "", "brands": {}}
         shares: dict = {}
         for b, n in (c.get("brands") or {}).items():
             k = ent_of(b) if b else NONE_KEY
             shares[k] = shares.get(k, 0) + n
         if not shares:
             shares = {NONE_KEY: 1}
-            unmapped.append(c)
+            unmapped.append({"id": aid, "name": c.get("name") or ""})
         if len(shares) > 1:
-            mixed.append({"id": c["id"], "name": c["name"], "sum": round(amt, 2), "shares": shares})
+            mixed.append({"id": aid, "name": c.get("name") or "", "sum": round(amt, 2), "shares": shares})
         tot = sum(shares.values())
         for k, n in shares.items():
             promo_by[k] = promo_by.get(k, 0.0) + amt * n / tot
@@ -347,7 +383,7 @@ def compute(pfrom: str, pto: str) -> dict:
     return {"pfrom": pfrom, "pto": pto, "loaded_at": loaded_at, "reports": main_ids,
             "rebill": round(data.get("rebill", 0.0), 2), "cols": cols, "deductions": ded_list,
             "promo_total": round(promo_total, 2), "promo_ded": round(promo_ded, 2),
-            "mixed": mixed, "unmapped": [{"id": c["id"], "name": c["name"]} for c in unmapped],
+            "mixed": mixed, "unmapped": unmapped, "ads_window": window,
             "ads_error": ads.get("error", ""), "entities": [{"key": k, "name": ents[k][0]} for k in keys]}
 
 
