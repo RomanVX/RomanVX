@@ -443,13 +443,32 @@ def stamp(pdf: bytes, numbers: dict, caption: str) -> bytes:
         out.insert_pdf(src, from_page=i, to_page=i)
         p = out[-1]
         r = p.rect
-        txt = (f"КОРОБ {n} из {total}\n" if n is not None else "") + caption
-        p.insert_textbox(pymupdf.Rect(2, r.height * 0.66, 29, r.height - 3), txt,
-                         fontsize=8.5, fontname="djb", fontfile=_FONT, rotate=90, align=0)
+        box = pymupdf.Rect(2, r.height * 0.66, 29, r.height - 3)
+        head = f"КОРОБ {n} из {total}" if n is not None else ""
+        # insert_textbox молча ничего не пишет, если текст не влез: уменьшаем
+        # шрифт, в крайнем случае — без подписи кластера, но с № короба
+        for txt, fs in [("\n".join(x for x in (head, caption) if x), 8.5),
+                        ("\n".join(x for x in (head, caption) if x), 7),
+                        ("\n".join(x for x in (head, caption) if x), 6),
+                        (head or caption, 8.5), (head or caption, 6.5)]:
+            if not txt:
+                break
+            if p.insert_textbox(box, txt, fontsize=fs, fontname="djb", fontfile=_FONT,
+                                rotate=90, align=0) >= 0:
+                break
     data = out.tobytes(garbage=3, deflate=True)
     out.close()
     src.close()
     return data
+
+
+def short_cluster(name: str) -> str:
+    """Для подписи на этикетке: «Москва, МО и Дальние регионы» → «Москва»,
+    «Санкт-Петербург и СЗО» → «СПб и СЗО»."""
+    s = str(name or "").strip()
+    if s.lower().startswith("санкт-петербург"):
+        return "СПб" + s[len("Санкт-Петербург"):]
+    return s.split(",")[0].strip()
 
 
 async def labels(supply_ids: list[int]) -> list[tuple[str, bytes | str]]:
@@ -460,7 +479,7 @@ async def labels(supply_ids: list[int]) -> list[tuple[str, bytes | str]]:
     out = []
     for k, sid in enumerate(supply_ids):
         m = meta.get(str(sid)) or {}
-        cap = f"{m.get('cluster', '')} {m.get('date', '')}".strip()
+        cap = f"{short_cluster(m.get('cluster', ''))} {m.get('date', '')}".strip()
         base = f"{m.get('date', '')} {m.get('cluster', '')} — {sid}".strip()
         if k:
             await asyncio.sleep(1.5)
