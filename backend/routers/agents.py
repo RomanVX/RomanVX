@@ -1274,3 +1274,14 @@ async def onec_xlsx(pfrom: str, pto: str):
     body, fname = await asyncio.to_thread(oc.build_xlsx, res)
     return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename=\"onec.xlsx\"; filename*=UTF-8''{quote(fname)}"})
+
+
+@router.get("/onec/ads_raw")
+async def onec_ads_raw(pfrom: str, pto: str, request: Request):
+    """Служебное: сырые списания по рекламе, сохранённые при загрузке недели (для сверки окна)."""
+    import onec_report as oc
+    _need_editor(request)
+    st = await asyncio.to_thread(oc._stored, _check_date(pfrom, "pfrom"), _check_date(pto, "pto"))
+    if not st:
+        raise HTTPException(404, "Неделя не загружена")
+    return {"records": st[1].get("records") or [], "camps": st[1].get("camps") or {}}
