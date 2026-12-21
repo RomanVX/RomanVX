@@ -4095,6 +4095,33 @@ async def get_rnp(request: Request, period: int = Query(default=14), mp: str = Q
     brand = (request.query_params.get("brand") or "").strip()
     principal = (request.query_params.get("principal") or "").strip()
     n = len(data["days"])
+    tree = None
+    if group == "tree" and (q or not data.get("principals")):
+        group = "sku"                      # поиск и кабинеты без принципалов — плоским списком
+    if group == "tree":
+        import json as _json
+        try:
+            path = [str(x) for x in _json.loads(request.query_params.get("path") or "[]")][:4]
+        except Exception:
+            path = []
+        sel = rnp.filter_items(data["items"], brand, principal)
+        if brand or principal:
+            total = rnp.aggregate(sel, n, "Итого: " + (brand or principal))
+        eff, nodes, leaves = rnp.tree_children(sel, n, path)
+        keyf = {"rev": lambda x: -x["rev"], "profit": lambda x: x["profit_sum"],
+                "-profit": lambda x: -x["profit_sum"], "ads": lambda x: -x["ads_sum"]}.get(sort) or (lambda x: -x["rev"])
+        if not eff and sort == "rev" and data.get("meta", {}).get("principals"):
+            rank = {nm: i for i, nm in enumerate(data["meta"]["principals"])}
+            nodes.sort(key=lambda a: (rank.get(a["name"], 99), -a["rev"]))
+        else:
+            nodes.sort(key=keyf)
+        items = nodes + sorted(leaves, key=keyf)
+        tree = {"path": eff}
+        limit = max(1, min(limit, 100))
+        page = [rnp.unpack(x) for x in items[offset:offset + limit]]
+        head = {k: v for k, v in data.items() if k not in ("items", "brands", "principals", "total")}
+        return {**head, "total": rnp.unpack(total), "count": len(items), "offset": offset,
+                "items": page, "tree": tree}
     if brand or principal:
         sel = rnp.filter_items(data["items"], brand, principal)
         total = rnp.aggregate(sel, n, "Итого: " + (brand or principal))

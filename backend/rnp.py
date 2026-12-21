@@ -418,6 +418,58 @@ def aggregate(items: list, n: int, name: str) -> dict:
     return a
 
 
+TREE_LEVELS = ["Принципал", "Бренд", "Вид товара", "Модель"]
+
+
+def _tree_paths(items: list) -> None:
+    """Путь в дереве группировки, как в остальных отчётах (catalog_tree):
+    принципал → бренд → вид товара → модель; пустые уровни пропущены.
+    Пишется в it["tpath"] — список (подпись, уровень)."""
+    if items and all("tpath" in it for it in items):
+        return
+    try:
+        import catalog_tree
+        paths = catalog_tree.build().get("paths") or {}
+    except Exception as e:
+        _log.info("rnp tree: %s", e)
+        paths = {}
+    for it in items:
+        p = paths.get(str(it["sku"]).upper())
+        rest = [(p[1], 1), (p[2], 2), (p[3], 3)] if p else [(brand_of(it) or "Без бренда", 1)]
+        it["tpath"] = [(it.get("principal") or NO_PRINCIPAL, 0)] + [(x, l) for x, l in rest if x]
+
+
+def tree_children(items: list, n: int, prefix: list) -> tuple[list, list, list]:
+    """Дети узла prefix (список подписей). Цепочка из единственного узла
+    проходится насквозь. → (фактический путь, узлы-агрегаты, артикулы)."""
+    _tree_paths(items)
+    prefix = list(prefix)
+    L = len(prefix)
+    sel = [it for it in items if [x for x, _ in it["tpath"][:L]] == prefix]
+    while True:
+        leaves = [it for it in sel if len(it["tpath"]) <= L]
+        groups: dict = {}
+        for it in sel:
+            if len(it["tpath"]) > L:
+                groups.setdefault(it["tpath"][L], []).append(it)
+        if len(groups) == 1 and not leaves and len(sel) > 1:
+            prefix.append(next(iter(groups))[0])
+            L += 1
+            continue
+        break
+    nodes = []
+    for (lab, lvl), its in groups.items():
+        if len(its) == 1 and lvl == 3:          # модель из одного артикула — сразу артикул
+            leaves.append(its[0])
+            continue
+        a = _brands(its, n, key=lambda x, lab=lab: lab)[0]
+        path = prefix + [lab]
+        a.update(kind="node", sku="\u203a".join(path), name=lab, path=path,
+                 level=TREE_LEVELS[lvl], lvl=lvl)
+        nodes.append(a)
+    return prefix, nodes, leaves
+
+
 def _brands(items: list, n: int, key=None) -> list:
     agg: dict = {}
     for it in items:
