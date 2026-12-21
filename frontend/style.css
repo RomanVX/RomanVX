@@ -1274,3 +1274,5 @@ td.rnp-dn1 { background:var(--rnp-dn1); } td.rnp-dn2 { background:var(--rnp-dn2)
 #nsReports .mp-menu-title { color:var(--brand); }
 @media (max-width: 992px) { .pl-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } .pl-cols { grid-template-columns:1fr; } }
 @media (max-width: 576px) { .pl-v { font-size:21px; } .rp-card { flex-direction:column; align-items:stretch; } }
+
+.pl-warn { color:var(--warn) !important; width:100%; }

@@ -63,6 +63,9 @@ function renderPulse() {
     } else if (k.k === 'cover' && k.v === null) dl = '<span class="pl-prev">история остатков копится</span>';
     else if ((k.k === 'profit' || k.k === 'margin') && k.v === null) dl = '<span class="pl-prev">ждём юнит-экономику</span>';
     else if (k.k === 'drr' && k.v === null) dl = '<span class="pl-prev">реклама по дням собирается</span>';
+    const cs = (d.meta || {}).cogs_share;
+    if ((k.k === 'profit' || k.k === 'margin') && k.v !== null && cs !== undefined && cs < 90)
+      dl += `<span class="pl-prev pl-warn" title="У остальных товаров прибыль посчитана до закупки — она завышена">себестоимость у ${cs}% выручки</span>`;
     const neg = (k.k === 'profit' || k.k === 'margin') && k.v !== null && k.v < 0;
     return `<div class="pl-tile"><div class="pl-l">${k.l}</div>
       <div class="pl-v ${neg ? 'bad' : ''}">${_pulseVal(k, k.v)}</div><div class="pl-d">${dl}</div></div>`;

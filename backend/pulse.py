@@ -149,7 +149,7 @@ async def build(mp: str = "all", tax: float = 0.0, brand: str = "") -> dict:
         verdict = (f"Заказы за неделю {'выше' if ch >= 0 else 'ниже'} прошлой на {abs(ch) * 100:.0f}%"
                    if abs(ch) >= 0.03 else "Заказы на уровне прошлой недели")
         if kp[0]["v"] is not None:
-            verdict += f", прогноз прибыли {round(kp[0]['v'] / 1000):,} тыс ₽".replace(",", " ")
+            verdict += ", прогноз прибыли " + f"{round(kp[0]['v'] / 1000):,}".replace(",", " ") + " тыс ₽"
         verdict += "."
     if al:
         top = al[0]
