@@ -4567,14 +4567,37 @@ async function boxApply() {
   loadSlots();
 }
 
-function boxLabels(ids) {
-  // скачивание обычной ссылкой: браузер сам покажет прогресс
+let _lblBusy = false;
+async function boxLabels(ids) {
+  // fetch + blob: видно, что идёт сборка, и видно ошибку (обычная ссылка молчала минуту)
+  if (_lblBusy) return;
   const q = ids === 'all' ? 'all=1' : 'supply_ids=' + ids.join(',');
-  const a = document.createElement('a');
-  a.href = '/api/tools/supply/labels?' + q;
-  document.body.appendChild(a); a.click(); a.remove();
-  const el = document.getElementById('lblHint');
-  if (el) el.textContent = 'Готовлю этикетки — Ozon собирает каждую поставку пару секунд, архив скачается сам.';
+  const n = ids === 'all' ? 'все' : ids.length;
+  const el = () => document.getElementById('lblHint');
+  _lblBusy = true;
+  document.querySelectorAll('.lbl-btn').forEach(b => b.disabled = true);
+  const t0 = Date.now();
+  const tick = setInterval(() => { const e = el(); if (e) e.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Ozon готовит этикетки (${n} пост.) — ${Math.round((Date.now() - t0) / 1000)} с…`; }, 500);
+  try {
+    const r = await fetch('/api/tools/supply/labels?' + q);
+    if (!r.ok) { let d = r.status; try { d = (await r.json()).detail || d; } catch {} throw new Error(d); }
+    const blob = await r.blob();
+    const cd = r.headers.get('content-disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    const name = m ? decodeURIComponent(m[1]) : (blob.type.includes('zip') ? 'ozon_labels.zip' : 'labels.pdf');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    clearInterval(tick);
+    if (el()) el().textContent = `Готово: ${name}`;
+  } catch (e) {
+    clearInterval(tick);
+    if (el()) el().innerHTML = `<span class="text-danger">Не получилось: ${esc(e.message)}</span>`;
+  } finally {
+    _lblBusy = false;
+    document.querySelectorAll('.lbl-btn').forEach(b => b.disabled = false);
+  }
 }
 
 function _boxUploadHtml() {
@@ -4632,8 +4655,8 @@ function renderSlots() {
   html += `<div class="card bg-card mb-3"><div class="card-body p-0">
     <div class="d-flex align-items-center gap-2 flex-wrap p-2">
       <h6 class="mb-0 ms-1">Поставки Ozon</h6>
-      <button class="btn btn-sm btn-info" ${_lblSel.size ? '' : 'disabled'} onclick="boxLabels([..._lblSel])">Этикетки отмеченных (${_lblSel.size})</button>
-      <button class="btn btn-sm btn-outline-info" ${withBoxes.some(s => ['DATA_FILLING', 'READY_TO_SUPPLY'].includes(s.state)) ? '' : 'disabled'} onclick="boxLabels('all')">Все этикетки архивом</button>
+      <button class="btn btn-sm btn-info lbl-btn" ${_lblSel.size ? '' : 'disabled'} onclick="boxLabels([..._lblSel])">Этикетки отмеченных (${_lblSel.size})</button>
+      <button class="btn btn-sm btn-outline-info lbl-btn" ${withBoxes.some(s => ['DATA_FILLING', 'READY_TO_SUPPLY'].includes(s.state)) ? '' : 'disabled'} onclick="boxLabels('all')">Все этикетки архивом</button>
       <button class="btn btn-sm btn-outline-secondary" onclick="loadSlots(true)">Обновить</button>
       <span id="lblHint" class="small text-secondary"></span>
     </div>`;

@@ -476,18 +476,21 @@ async def labels(supply_ids: list[int]) -> list[tuple[str, bytes | str]]:
     import snapshot as _snap
     meta = {str(s["supply_id"]): s for s in await supplies(with_units=False)}
     nums = await asyncio.to_thread(_snap.load, "supply_box_numbers", None) or {}
-    out = []
-    for k, sid in enumerate(supply_ids):
+    # по 3 поставки параллельно (последовательно 14 поставок — больше минуты,
+    # прокси успевает оборвать запрос); старты разнесены — лимит Ozon «в секунду»
+    sem = asyncio.Semaphore(3)
+
+    async def one(k, sid):
         m = meta.get(str(sid)) or {}
         cap = f"{short_cluster(m.get('cluster', ''))} {m.get('date', '')}".strip()
         base = f"{m.get('date', '')} {m.get('cluster', '')} — {sid}".strip()
-        if k:
-            await asyncio.sleep(1.5)
-        try:
-            raw = await label_pdf(sid)
-            known = nums.get(str(sid)) or {}
-            pdf = await asyncio.to_thread(stamp, raw, known, cap)
-            out.append((f"{base} — {m.get('boxes', '')} кор.pdf", pdf))
-        except Exception as e:
-            out.append((f"{base}_ОШИБКА.txt", str(e)[:500]))
-    return out
+        async with sem:
+            await asyncio.sleep(0.7 * (k % 3))
+            try:
+                raw = await label_pdf(sid)
+                known = nums.get(str(sid)) or {}
+                pdf = await asyncio.to_thread(stamp, raw, known, cap)
+                return (f"{base} — {m.get('boxes', '')} кор.pdf", pdf)
+            except Exception as e:
+                return (f"{base}_ОШИБКА.txt", str(e)[:500])
+    return list(await asyncio.gather(*(one(k, sid) for k, sid in enumerate(supply_ids))))

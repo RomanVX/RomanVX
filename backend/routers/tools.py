@@ -5312,7 +5312,9 @@ async def supply_list(request: Request):
     _owner_only(request)
     import ozon_boxes
     try:
-        rows = await ozon_boxes.supplies()
+        # только неотгруженные: заполнение и «готова к отгрузке»; принятые на
+        # складе / в пути пользователю здесь не нужны
+        rows = await ozon_boxes.supplies(states=ozon_boxes.OPEN_STATES)
     except Exception as e:
         return {"error": _http_err(e)}
     for r in rows:
