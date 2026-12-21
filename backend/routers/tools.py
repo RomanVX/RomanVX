@@ -4076,6 +4076,44 @@ async def get_losses(period: int = Query(default=90), refresh: int = Query(defau
         return {"enabled": True, "items": [], "error": str(e)[:200]}
 
 
+@router.get("/rnp")
+async def get_rnp(request: Request, period: int = Query(default=14), mp: str = Query(default="all"),
+                  tax: float = Query(default=0.0), q: str = Query(default=""),
+                  group: str = Query(default="sku"), offset: int = Query(default=0),
+                  limit: int = Query(default=40), sort: str = Query(default="rev")):
+    """РНП: метрики по дням (см. rnp.py). group = sku | brand; итог кабинета — total.
+    period, а не days: fetchJSON сам дописывает глобальный days из шапки."""
+    import rnp
+    try:
+        data = await rnp.build(period, mp, max(0.0, min(tax, 0.5)))
+    except Exception as e:
+        _log.exception("rnp")
+        return {"error": str(e)[:200], "items": []}
+    items = data["brands"] if group == "brand" else data["items"]
+    total = data["total"]
+    brand = (request.query_params.get("brand") or "").strip()
+    if brand:
+        bl = brand.lower()
+        src = data["items"]
+        sel = [x for x in src if rnp.brand_of(x).lower() == bl]
+        total = rnp.aggregate(sel, len(data["days"]), "Итого: " + brand)
+        ids = {id(x) for x in sel}
+        items = [x for x in items if (x["sku"].lower() == bl if group == "brand" else id(x) in ids)]
+    if q:
+        ql = q.lower().strip()
+        items = [x for x in items if ql in str(x["sku"]).lower() or ql in str(x["name"]).lower()
+                 or ql in str(x["nm"] or "") or ql in str(x["brand"]).lower()]
+    keyf = {"rev": lambda x: -x["rev"], "profit": lambda x: x["profit_sum"],
+            "-profit": lambda x: -x["profit_sum"], "ads": lambda x: -x["ads_sum"]}.get(sort)
+    if keyf and sort != "rev":
+        items = sorted(items, key=keyf)
+    limit = max(1, min(limit, 100))
+    page = [rnp.unpack(x) for x in items[offset:offset + limit]]
+    head = {k: v for k, v in data.items() if k not in ("items", "brands", "total")}
+    return {**head, "total": rnp.unpack(total), "count": len(items),
+            "offset": offset, "items": page}
+
+
 @router.get("/wbplan/export")
 async def export_wb_plan(days: int = Query(default=30)):
     """План поставки WB в Excel: артикул × размер — остаток, заказы, скорость, дни, везти."""

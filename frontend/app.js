@@ -36,7 +36,7 @@ document.addEventListener('DOMContentLoaded', _initThemeBtn);
 const API = '';
 let charts = {};
 let sortState = {};
-const dirty = { salesan: true, stocks: true, reviews: true, finance: true, unit: true, repricer: true, tools: true, toolsoz: true, docs: true, fbs: true, dims: true, promo: true, cardsync: true, growth: true, market: true, feedback: true };
+const dirty = { salesan: true, stocks: true, reviews: true, finance: true, unit: true, repricer: true, tools: true, toolsoz: true, docs: true, fbs: true, dims: true, promo: true, cardsync: true, growth: true, market: true, feedback: true, rnp: true };
 let _advertData = [];
 let currentTab = 'finance';
 let prodAllData = [];
@@ -595,7 +595,7 @@ function switchTab(name, linkEl) {
   _demoHide();
   document.querySelectorAll('#mainTabs .nav-link').forEach(a => a.classList.remove('active'));
   if (linkEl) linkEl.classList.add('active');
-  ['salesan', 'stocks', 'reviews', 'finance', 'unit', 'repricer', 'tools', 'toolsoz', 'docs', 'fbs', 'dims', 'promo', 'cardsync', 'growth', 'market', 'feedback', 'development'].forEach(t => {
+  ['salesan', 'stocks', 'reviews', 'finance', 'unit', 'repricer', 'tools', 'toolsoz', 'docs', 'fbs', 'dims', 'promo', 'cardsync', 'growth', 'market', 'feedback', 'development', 'rnp'].forEach(t => {
     const el = document.getElementById('pane-' + t);
     if (el) el.style.display = t === name ? 'block' : 'none';
   });
@@ -616,7 +616,7 @@ function switchTab(name, linkEl) {
     dirty[name] = false;
     ({ salesan: loadSalesAnalytics, stocks: loadStocks,
        reviews: loadReviews, finance: loadFinance, tools: loadTools, toolsoz: loadOzTool, docs: loadDocs,
-       unit: loadUnitEconomics, repricer: () => loadRepricer(), fbs: loadFbs, dims: loadDims, promo: loadPromo, cardsync: loadCardSync, growth: loadGrowth, market: loadMarket, feedback: loadFb })[name]();
+       unit: loadUnitEconomics, repricer: () => loadRepricer(), fbs: loadFbs, dims: loadDims, promo: loadPromo, cardsync: loadCardSync, growth: loadGrowth, market: loadMarket, feedback: loadFb, rnp: () => loadRnp() })[name]();
   }
 }
 

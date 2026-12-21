@@ -288,7 +288,8 @@ def active_ids(ids: list[int], begin: str) -> list[int]:
     return out
 
 
-async def get_fullstats_nm(ids: list[int], begin: str, end: str) -> dict[int, float]:
+async def get_fullstats_nm(ids: list[int], begin: str, end: str,
+                           daily: dict | None = None) -> dict[int, float]:
     """GET /adv/v3/fullstats за период → {nmId: затраты}.
 
     Ответ: [{advertId, days: [{date, apps: [{nms: [{nmId, sum}]}]}]}].
@@ -308,6 +309,14 @@ async def get_fullstats_nm(ids: list[int], begin: str, end: str) -> dict[int, fl
                         nm_id = nm.get("nmId")
                         if nm_id:
                             per_nm[nm_id] = per_nm.get(nm_id, 0.0) + float(nm.get("sum") or 0)
+                            if daily is not None:
+                                # РНП: расход/показы/клики/заказы РК по дням
+                                k = (str(day.get("date") or "")[:10], int(nm_id))
+                                a = daily.setdefault(k, [0.0, 0, 0, 0])
+                                a[0] += float(nm.get("sum") or 0)
+                                a[1] += int(nm.get("views") or 0)
+                                a[2] += int(nm.get("clicks") or 0)
+                                a[3] += int(nm.get("orders") or 0)
     return per_nm
 
 

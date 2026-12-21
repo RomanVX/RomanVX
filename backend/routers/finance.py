@@ -1553,6 +1553,19 @@ def _adv_nm_save_month_db(mk: str, per_nm: dict) -> None:
         db.executemany("INSERT INTO adv_nm_spend (mk, nm_id, spend) VALUES (?,?,?)", rows)
 
 
+def _adv_nm_save_daily_db(mk: str, daily: dict) -> None:
+    """Реклама по дням × nmId (для РНП): месяц перезаписывается целиком."""
+    import db
+    db.execute("CREATE TABLE IF NOT EXISTS adv_nm_daily (d TEXT, nm_id BIGINT, spend REAL, "
+               "views INTEGER, clicks INTEGER, orders INTEGER, PRIMARY KEY (d, nm_id))")
+    db.execute("DELETE FROM adv_nm_daily WHERE d LIKE ?", (mk + "%",))
+    rows = [(d, nm, round(v[0], 2), v[1], v[2], v[3]) for (d, nm), v in daily.items()
+            if d.startswith(mk)]
+    if rows:
+        db.executemany("INSERT INTO adv_nm_daily (d, nm_id, spend, views, clicks, orders) "
+                       "VALUES (?,?,?,?,?,?)", rows)
+
+
 def _adv_nm_mark_built() -> None:
     import db
     built_at = datetime.utcnow().isoformat()
@@ -1636,7 +1649,13 @@ async def _build_adv_nm_bg(months: int) -> None:
             begin = f"{mk}-01"
             last_day = (datetime(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)).date()
             end = min(last_day, today).strftime("%Y-%m-%d")
-            per_nm = await advert_client.get_fullstats_nm(ids, begin, end)
+            daily: dict = {}
+            per_nm = await advert_client.get_fullstats_nm(ids, begin, end, daily)
+            if daily:
+                try:
+                    await asyncio.to_thread(_adv_nm_save_daily_db, mk, daily)
+                except Exception as e:
+                    _log.warning("adv-by-nm daily %s failed: %s", mk, e)
             if per_nm:
                 # инкрементально: месяц сразу доступен юнитке и сохранён в БД
                 result[mk] = per_nm

@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="style.css?v=37" />
+  <link rel="stylesheet" href="style.css?v=38" />
 </head>
 <body>
 
@@ -64,6 +64,7 @@
     <div class="mp-menu-item active" id="navAnalytics">
       <button type="button" class="mp-menu-title" onclick="goNav('salesan','navAnalytics')">Аналитика</button>
       <div class="mp-menu-drop">
+        <a href="#" id="navRnp" onclick="goNav('rnp','navAnalytics');return false"><b>РНП — рука на пульсе</b></a>
         <a href="#" id="navLosses" hidden onclick="goNavTool('tools','losses','navAnalytics');return false"><b>Где теряем деньги</b></a>
         <a href="#" onclick="goNavTool('tools','margin','navAnalytics');return false">Калькулятор маржи</a>
         <a href="#" onclick="goNavTool('tools','newprod','navAnalytics');return false">Калькулятор новинки</a>
@@ -635,6 +636,9 @@
     <div id="promoWrap"><div class="text-center text-secondary py-4"><span class="spinner-border"></span></div></div>
   </div>
 
+  <!-- ── РНП: метрики артикулов по дням (static/rnp.js) ── -->
+  <div id="pane-rnp" style="display:none"><div id="rnpWrap"></div></div>
+
   <!-- ── План роста Ozon: старт → цели → факт ── -->
   <div id="pane-growth" style="display:none">
     <div class="d-flex gap-2 mb-2 flex-wrap align-items-center">
@@ -705,7 +709,8 @@
 
 <script src="vendor/bootstrap.bundle.min.js"></script>
 <script src="vendor/chart.umd.min.js"></script>
-<script src="app.js?v=308"></script>
+<script src="app.js?v=309"></script>
+<script src="static/rnp.js?v=1"></script>
 <script src="static/repricer.js?v=4"></script>
 </body>
 </html>

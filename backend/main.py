@@ -391,6 +391,8 @@ async def lifespan(app: FastAPI):
     task2 = asyncio.create_task(_warm_finance())
     task3 = asyncio.create_task(_keep_awake())
     asyncio.create_task(_funnel_daily())
+    import stock_history as _stock_hist
+    asyncio.create_task(_stock_hist.loop())   # снимок остатков по дням (РНП)
     from routers import agents as _agents_mod
     if _agents_mod.enabled():
         asyncio.create_task(_agents_mod.loop())     # недели WB для расчётов с агентами
@@ -546,7 +548,8 @@ async def _auth_middleware(request, call_next):
     return await call_next(request)
 
 
-_BRAND_SKIP = ("/api/cabinet", "/api/auth/", "/api/health", "/api/keys/", "/api/multi")
+_BRAND_SKIP = ("/api/cabinet", "/api/auth/", "/api/health", "/api/keys/", "/api/multi",
+               "/api/tools/rnp")   # РНП фильтрует бренд сам и пересчитывает итог
 
 
 @app.middleware("http")
