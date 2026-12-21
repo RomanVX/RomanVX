@@ -9,7 +9,8 @@ const RNP = {
   mp: localStorage.getItem('rnp_mp') || 'all',
   group: 'sku', sort: 'rev', q: '', offset: 0, limit: 30,
   tax: +(localStorage.getItem('rnp_tax') || 0),
-  newestFirst: localStorage.getItem('rnp_order') !== 'asc',
+  newestFirst: localStorage.getItem('rnp_order2') === 'desc',   // по умолчанию даты слева направо
+  principal: localStorage.getItem('rnp_principal') || '',
   open: new Set(['__total__']), data: null, items: [], loading: false,
 };
 
@@ -146,7 +147,7 @@ async function loadRnp(refresh) {
   if (!RNP.items.length) wrap.innerHTML = `<div class="rnp-empty"><span class="spinner-border spinner-border-sm"></span>
     Собираем РНП из накопленных данных: заказы, воронка, реклама, остатки… Первый раз — до 30 секунд.</div>`;
   const qs = new URLSearchParams({ period: RNP.period, mp: RNP.mp, group: RNP.group, sort: RNP.sort,
-    q: RNP.q, offset: RNP.offset, limit: RNP.limit, tax: RNP.tax / 100 });
+    q: RNP.q, offset: RNP.offset, limit: RNP.limit, tax: RNP.tax / 100, principal: RNP.principal });
   try {
     const d = await fetchJSON('/api/tools/rnp?' + qs, 120000);
     if (d.error) throw new Error(d.error);
@@ -161,10 +162,15 @@ async function loadRnp(refresh) {
 
 function rnpSet(k, v) {
   RNP[k] = v; RNP.offset = 0;
-  if (['period', 'mp', 'tax'].includes(k)) localStorage.setItem('rnp_' + k, v);
+  if (['period', 'mp', 'tax', 'principal'].includes(k)) localStorage.setItem('rnp_' + k, v);
   loadRnp(true);
 }
-function rnpOrder() { RNP.newestFirst = !RNP.newestFirst; localStorage.setItem('rnp_order', RNP.newestFirst ? 'desc' : 'asc'); renderRnp(); }
+function rnpOrder() { RNP.newestFirst = !RNP.newestFirst; localStorage.setItem('rnp_order2', RNP.newestFirst ? 'desc' : 'asc'); renderRnp(); }
+// хронология слева направо: прокручиваем таблицы к последнему дню
+function _rnpScrollEnd() {
+  if (RNP.newestFirst) return;
+  document.querySelectorAll('#rnpWrap .rnp-scroll').forEach(el => { if (!el.dataset.s) { el.scrollLeft = el.scrollWidth; el.dataset.s = 1; } });
+}
 function rnpToggle(id) { RNP.open.has(id) ? RNP.open.delete(id) : RNP.open.add(id); renderRnp(); }
 function rnpMore() { RNP.offset = RNP.items.length; loadRnp(true); }
 let _rnpQT;
@@ -196,7 +202,9 @@ function renderRnp() {
     <div class="rnp-title"><h5>РНП</h5><span>рука на пульсе</span></div>
     ${hasOz ? _rnpSeg('mp', [['all', 'Все'], ['WB', 'WB'], ['Ozon', 'Ozon']]) : ''}
     ${_rnpSeg('period', [[7, '7 дн'], [14, '14 дн'], [30, '30 дн']])}
-    ${_rnpSeg('group', [['sku', 'Артикулы'], ['brand', 'Бренды']])}
+    ${_rnpSeg('group', [['sku', 'Артикулы'], ['brand', 'Бренды']].concat(m.principals ? [['principal', 'Принципалы']] : []))}
+    ${m.principals ? `<select class="rnp-sel" onchange="rnpSet('principal', this.value)" title="Принципал или свои бренды">
+      <option value="">Все принципалы</option>${m.principals.map(p => `<option ${RNP.principal === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : ''}
     <select class="rnp-sel" onchange="rnpSet('sort', this.value)">
       ${[['rev', 'Сначала крупные'], ['profit', 'Сначала убыточные'], ['-profit', 'Сначала прибыльные'], ['ads', 'Больше рекламы']]
         .map(([v, l]) => `<option value="${v}" ${RNP.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
@@ -213,7 +221,8 @@ function renderRnp() {
   const more = RNP.items.length < d.count
     ? `<button class="rnp-more" onclick="rnpMore()">Показать ещё · ${d.count - RNP.items.length}</button>` : '';
   wrap.innerHTML = head + blocks.join('') + more +
-    `<div class="rnp-foot">${RNP.group === 'brand' ? 'Брендов' : 'Артикулов'}: ${d.count}. Данные: заказы и воронка WB, заказы Ozon, реклама WB, цены и рейтинг — из накопленной истории кабинета, обновление каждые 3 часа.</div>`;
+    `<div class="rnp-foot">${RNP.group === 'brand' ? 'Брендов' : RNP.group === 'principal' ? 'Групп' : 'Артикулов'}: ${d.count}. Данные: заказы и воронка WB, заказы Ozon, реклама WB, цены и рейтинг — из накопленной истории кабинета, обновление каждые 3 часа.</div>`;
+  _rnpScrollEnd();
 }
 
 function _rnpBlock(it, d, isTotal) {
@@ -231,11 +240,11 @@ function _rnpBlock(it, d, isTotal) {
   const cov = ser('cover'), lastCov = cov.slice(from).filter(x => x !== null).pop();
   const covTxt = lastCov === undefined ? '—' : lastCov >= 999 ? '∞' : Math.round(lastCov) + ' дн';
   const covCls = lastCov === undefined ? '' : lastCov < 7 ? 'bad' : lastCov < 14 ? 'warn' : '';
-  const photo = it.nm && !isTotal ? `<img src="${wbPhotoUrl(it.nm)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'rnp-ph'}))">`
+  const photo = it.nm && !isTotal && RNP.group !== 'principal' ? `<img src="${wbPhotoUrl(it.nm)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'rnp-ph'}))">`
     : `<div class="rnp-ph">${isTotal ? '<i class="bi bi-grid-3x3-gap"></i>' : ''}</div>`;
   const mpb = (it.mps || []).map(p => `<span class="rnp-mp rnp-mp-${p.toLowerCase()}">${p}</span>`).join('');
-  const sub = isTotal ? 'все товары кабинета' : RNP.group === 'brand' ? `${it.count || ''} артикулов` :
-    [it.name !== it.sku ? esc(it.name) : '', it.nm ? 'nm ' + it.nm : '', it.brand ? esc(it.brand) : ''].filter(Boolean).join(' · ');
+  const sub = isTotal ? (RNP.principal ? esc(RNP.principal) : 'все товары кабинета') : RNP.group !== 'sku' ? `${it.count || ''} артикулов` :
+    [it.name !== it.sku ? esc(it.name) : '', it.nm ? 'nm ' + it.nm : '', it.brand ? esc(it.brand) : '', it.principal && it.principal !== it.brand ? esc(it.principal) : ''].filter(Boolean).join(' · ');
   const nocost = !isTotal && RNP.group === 'sku' && !it.cogs;
   const kpi = (l, v, extra = '', cls = '') => `<div class="rnp-k ${cls}"><span>${l}</span><b>${v}</b>${extra}</div>`;
   const header = `<div class="rnp-bh" onclick="rnpToggle('${esc(id).replace(/'/g, "\\'")}')">

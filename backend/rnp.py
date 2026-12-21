@@ -318,7 +318,7 @@ async def _build(days: int, mp: str, tax: float) -> dict:
     with_cost = sum(x["rev"] for x in out_items if x["cogs"])
     all_rev = sum(x["rev"] for x in out_items) or 1
     tot_sums = {m: round(sum(tot[m][BASE:]), 2) for m in ADD if m not in ("stock", "to_client")}
-    return {
+    res = {
         "days": cols, "show_from": BASE, "period": days, "mp": mp, "tax": tax,
         "built": _date.today().isoformat(),
         "meta": {
@@ -334,7 +334,19 @@ async def _build(days: int, mp: str, tax: float) -> dict:
                   "series": {k: _pack(v) for k, v in tot.items()}},
         "items": out_items,
         "brands": _brands(out_items, n),
+        "principals": [],
     }
+    pm = principals_map()
+    if pm:
+        bmap, order = pm
+        for it in out_items:
+            it["principal"] = principal_of(it, bmap)
+            it["brand"] = it["brand"] or brand_of(it)
+        res["principals"] = _brands(out_items, n, key=lambda x: x["principal"])
+        rank = {name: i for i, name in enumerate(order + [NO_PRINCIPAL])}
+        res["principals"].sort(key=lambda a: (rank.get(a["sku"], 99), -a["rev"]))
+        res["meta"]["principals"] = [a["sku"] for a in res["principals"]]
+    return res
 
 
 _NAN = float("nan")
@@ -360,6 +372,42 @@ def brand_of(it: dict) -> str:
         return ""
 
 
+OWN = "Свои бренды"
+NO_PRINCIPAL = "Без принципала"
+
+
+def principals_map() -> tuple[dict, list] | None:
+    """бренд (нижний регистр) → принципал; порядок. None — у кабинета нет принципалов."""
+    try:
+        from routers import agents
+        if not agents.enabled():
+            return None
+        import catalog_tree
+        bmap, order = catalog_tree._principals()
+        from config import CABINET_NAME
+        own_name = CABINET_NAME or OWN
+        bmap = {b: (OWN if v == own_name else v) for b, v in bmap.items()}
+        order = [OWN if v == own_name else v for v in order]
+        return bmap, order
+    except Exception as e:
+        _log.info("principals: %s", e)
+        return None
+
+
+def principal_of(it: dict, pm: dict) -> str:
+    b = brand_of(it).strip().lower()
+    return pm.get(b) or NO_PRINCIPAL
+
+
+def filter_items(items: list, brand: str = "", principal: str = "") -> list:
+    if brand:
+        bl = brand.lower()
+        items = [x for x in items if brand_of(x).lower() == bl]
+    if principal:
+        items = [x for x in items if x.get("principal") == principal]
+    return items
+
+
 def aggregate(items: list, n: int, name: str) -> dict:
     """Итог по набору элементов (для фильтра бренда в шапке)."""
     if not items:
@@ -370,10 +418,10 @@ def aggregate(items: list, n: int, name: str) -> dict:
     return a
 
 
-def _brands(items: list, n: int) -> list:
+def _brands(items: list, n: int, key=None) -> list:
     agg: dict = {}
     for it in items:
-        b = brand_of(it) or "Без бренда"
+        b = (key(it) if key else brand_of(it)) or "Без бренда"
         a = agg.get(b)
         if a is None:
             a = agg[b] = {"sku": b, "name": b, "brand": b, "nm": it["nm"], "mps": set(),

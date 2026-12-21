@@ -1276,3 +1276,11 @@ td.rnp-dn1 { background:var(--rnp-dn1); } td.rnp-dn2 { background:var(--rnp-dn2)
 @media (max-width: 576px) { .pl-v { font-size:21px; } .rp-card { flex-direction:column; align-items:stretch; } }
 
 .pl-warn { color:var(--warn) !important; width:100%; }
+.pl-split { margin-bottom:12px; } .pl-split .rnp-scroll { border-top:0; }
+table.pl-tb td, table.pl-tb th { min-width:90px; } table.pl-tb tbody tr:hover td { background:var(--surface-2); }
+table.pl-tb td small { margin-left:6px; color:var(--muted); } .pl-neg { color:var(--danger) !important; }
+.pl-pr { margin-left:8px; font-size:11px; padding:1px 7px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border); color:var(--ink-2); }
+.rp-list { max-width:980px; margin-top:14px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 16px; }
+.rp-row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-top:1px solid var(--border); }
+.rp-btn2 { border:1px solid var(--brand); color:var(--brand); background:transparent; border-radius:9px; padding:5px 14px; font-weight:600; font-size:13px; }
+.rp-btn2:hover { background:var(--brand-soft); }

@@ -57,7 +57,8 @@ def _alerts(items, n, meta, total=None):
     for it in items:
         S = it["series"]
         name = it["sku"]
-        base = {"sku": it["sku"], "nm": it.get("nm"), "name": it.get("name") or name}
+        base = {"sku": it["sku"], "nm": it.get("nm"), "name": it.get("name") or name,
+                "brand": it.get("brand") or "", "principal": it.get("principal") or ""}
         o_r7 = _s(S["ord_r"], b, n)
         o_q7 = _s(S["ord_q"], b, n)
         sold7 = _s(S["sold_r"], b, n)
@@ -130,15 +131,32 @@ def _movers(items, n):
     return {"down": rows[:5], "up": list(reversed(rows[-5:]))}
 
 
-async def build(mp: str = "all", tax: float = 0.0, brand: str = "") -> dict:
+def _split(groups: list, alerts: list, n: int, key: str) -> list:
+    """Разбивка недели по принципалам (или брендам): заказы, прибыль, сигналы."""
+    out = []
+    for g in groups:
+        S = g["series"]
+        cur, prev = _s(S["ord_r"], n - 7, n), _s(S["ord_r"], n - 14, n - 7)
+        pr, sr = _s(S["profit"], n - 7, n), _s(S["sold_r"], n - 7, n)
+        ads = _s(S["ads"], n - 7, n)
+        al = [a for a in alerts if a.get(key) == g["sku"]]
+        if cur <= 0 and prev <= 0:
+            continue
+        out.append({"name": g["sku"], "count": g.get("count"), "cur": round(cur), "prev": round(prev),
+                    "profit": round(pr) if sr else None, "margin": round(pr / sr, 4) if sr else None,
+                    "drr": round(ads / cur, 4) if cur and ads else None,
+                    "alerts": len(al), "dmg": sum(a["dmg"] for a in al)})
+    return out
+
+
+async def build(mp: str = "all", tax: float = 0.0, brand: str = "", principal: str = "") -> dict:
     data = await rnp.build(14, mp, tax)
     n = len(data["days"])
     items = data["items"]
     total = data["total"]
-    if brand:
-        bl = brand.lower()
-        items = [x for x in items if rnp.brand_of(x).lower() == bl]
-        total = rnp.aggregate(items, n, brand)
+    if brand or principal:
+        items = rnp.filter_items(items, brand, principal)
+        total = rnp.aggregate(items, n, brand or principal)
     S = {k: list(v) for k, v in total["series"].items()}
     kp = _kpis(S, n)
     al = _alerts(items, n, data["meta"], total)
@@ -154,7 +172,16 @@ async def build(mp: str = "all", tax: float = 0.0, brand: str = "") -> dict:
     if al:
         top = al[0]
         verdict += f" Главное сейчас: {top['title'].lower()} — {top['sku']} ({top['text']})."
+    split, split_by = [], ""
+    if data.get("principals") and not principal:
+        split_by = "principal"
+        split = _split(rnp._brands(items, n, key=lambda x: x.get("principal") or rnp.NO_PRINCIPAL), al, n, "principal")
+    else:
+        split_by = "brand"
+        split = _split(rnp._brands(items, n), al, n, "brand")
+    split.sort(key=lambda x: -x["cur"])
     return {
+        "split": split[:40], "split_by": split_by, "principal": principal,
         "days": data["days"][n - 14:], "meta": data["meta"], "kpis": kp, "verdict": verdict,
         "alerts": al[:30], "alerts_total": len(al),
         "dmg_total": sum(a["dmg"] for a in al),

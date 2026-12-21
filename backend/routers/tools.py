@@ -4091,16 +4091,21 @@ async def get_rnp(request: Request, period: int = Query(default=14), mp: str = Q
     except Exception as e:
         _log.exception("rnp")
         return {"error": str(e)[:200], "items": []}
-    items = data["brands"] if group == "brand" else data["items"]
     total = data["total"]
     brand = (request.query_params.get("brand") or "").strip()
-    if brand:
-        bl = brand.lower()
-        src = data["items"]
-        sel = [x for x in src if rnp.brand_of(x).lower() == bl]
-        total = rnp.aggregate(sel, len(data["days"]), "Итого: " + brand)
-        ids = {id(x) for x in sel}
-        items = [x for x in items if (x["sku"].lower() == bl if group == "brand" else id(x) in ids)]
+    principal = (request.query_params.get("principal") or "").strip()
+    n = len(data["days"])
+    if brand or principal:
+        sel = rnp.filter_items(data["items"], brand, principal)
+        total = rnp.aggregate(sel, n, "Итого: " + (brand or principal))
+        if group == "brand":
+            items = rnp._brands(sel, n)
+        elif group == "principal":
+            items = rnp._brands(sel, n, key=lambda x: x.get("principal") or rnp.NO_PRINCIPAL)
+        else:
+            items = sel
+    else:
+        items = {"brand": data["brands"], "principal": data.get("principals") or data["brands"]}.get(group, data["items"])
     if q:
         ql = q.lower().strip()
         items = [x for x in items if ql in str(x["sku"]).lower() or ql in str(x["name"]).lower()
@@ -4124,7 +4129,8 @@ async def get_pulse(request: Request, mp: str = Query(default="all"), tax: float
         return {"error": "Пульс не включён для этого кабинета"}
     try:
         return await pulse.build(mp, max(0.0, min(tax, 0.5)),
-                                 (request.query_params.get("brand") or "").strip())
+                                 (request.query_params.get("brand") or "").strip(),
+                                 (request.query_params.get("principal") or "").strip())
     except Exception as e:
         _log.exception("pulse")
         return {"error": str(e)[:200]}
@@ -4143,13 +4149,13 @@ async def report_week(request: Request, mp: str = Query(default="all"), tax: flo
     if not rnp.enabled():
         raise HTTPException(404, "Отчёт не включён для этого кабинета")
     brand = (request.query_params.get("brand") or "").strip()
+    principal = (request.query_params.get("principal") or "").strip()
     tax = max(0.0, min(tax, 0.5))
-    p = await pulse.build(mp, tax, brand)
+    p = await pulse.build(mp, tax, brand, principal)
     data = await rnp.build(14, mp, tax)
     n = len(data["days"])
-    items = data["items"]
-    if brand:
-        items = [x for x in items if rnp.brand_of(x).lower() == brand.lower()]
+    items = rnp.filter_items(data["items"], brand, principal)
+    has_pr = bool(data.get("principals"))
     d0, d1 = p["days"][7], p["days"][-1]
     fmt_d = lambda d: f"{d[8:10]}.{d[5:7]}.{d[:4]}"
     wb = openpyxl.Workbook()
@@ -4165,7 +4171,8 @@ async def report_week(request: Request, mp: str = Query(default="all"), tax: flo
 
     ws = wb.active; ws.title = "Неделя"
     cab = getattr(config, "CABINET_NAME", "") or ""
-    ws["A1"] = f"Отчёт за неделю {fmt_d(d0)} — {fmt_d(d1)}" + (f" · {cab}" if cab else "") + (f" · бренд {brand}" if brand else "")
+    ws["A1"] = (f"Отчёт за неделю {fmt_d(d0)} — {fmt_d(d1)}" + (f" · {principal}" if principal else (f" · {cab}" if cab else ""))
+                + (f" · бренд {brand}" if brand else ""))
     ws["A1"].font = T
     ws["A2"] = p["verdict"]; ws["A2"].alignment = Alignment(wrap_text=True)
     ws.merge_cells("A2:E2"); ws.row_dimensions[2].height = 48
@@ -4192,18 +4199,33 @@ async def report_week(request: Request, mp: str = Query(default="all"), tax: flo
     for c in "BCD":
         ws.column_dimensions[c].width = 18
 
+    if p.get("split"):
+        wsp = wb.create_sheet("По принципалам" if p["split_by"] == "principal" else "По брендам")
+        head(wsp, 1, ["Принципал" if p["split_by"] == "principal" else "Бренд", "Артикулов", "Заказы, ₽",
+                      "Прошлая неделя, ₽", "Изменение", "Прибыль ≈, ₽", "Маржа ≈", "ДРР", "Сигналов", "₽ под угрозой"])
+        for i, g in enumerate(p["split"], 2):
+            vals = [g["name"], g["count"], g["cur"], g["prev"], round(g["cur"] / g["prev"] - 1, 4) if g["prev"] else None,
+                    g["profit"], g["margin"], g["drr"], g["alerts"], g["dmg"]]
+            for j, v in enumerate(vals, 1):
+                c = wsp.cell(row=i, column=j, value=v); c.border = thin
+                c.number_format = {3: "# ##0", 4: "# ##0", 5: "+0%;-0%;0%", 6: "# ##0", 7: "0.0%", 8: "0.0%", 10: "# ##0"}.get(j, "General")
+        for j, w in enumerate((30, 10, 14, 16, 11, 14, 10, 8, 10, 14), 1):
+            wsp.column_dimensions[get_column_letter(j)].width = w
+
     ws2 = wb.create_sheet("Что горит")
-    head(ws2, 1, ["Артикул", "Сигнал", "Что видим", "Что делаем", "₽ под угрозой за неделю"])
+    pcols = ["Принципал"] if has_pr else []
+    head(ws2, 1, ["Артикул", "Бренд"] + pcols + ["Сигнал", "Что видим", "Что делаем", "₽ под угрозой за неделю"])
     for i, a in enumerate(p["alerts"], 2):
-        for j, v in enumerate([a["sku"], a["title"], a["text"], a["act"], a["dmg"]], 1):
+        vals = [a["sku"], a.get("brand")] + ([a.get("principal")] if has_pr else []) + [a["title"], a["text"], a["act"], a["dmg"]]
+        for j, v in enumerate(vals, 1):
             c = ws2.cell(row=i, column=j, value=v); c.border = thin
-            if j == 5:
+            if j == len(vals):
                 c.number_format = "# ##0"
-    for col, w in zip("ABCDE", (24, 18, 46, 42, 16)):
-        ws2.column_dimensions[col].width = w
+    for j, w in enumerate([24, 16] + ([24] if has_pr else []) + [18, 46, 42, 16], 1):
+        ws2.column_dimensions[get_column_letter(j)].width = w
 
     ws3 = wb.create_sheet("Артикулы")
-    cols = ["Артикул", "nmId", "Заказы, шт", "Заказы, ₽", "К прошлой неделе", "Прибыль ≈, ₽", "Маржа ≈",
+    cols = ["Артикул", "nmId", "Бренд"] + (["Принципал"] if has_pr else []) + ["Заказы, шт", "Заказы, ₽", "К прошлой неделе", "Прибыль ≈, ₽", "Маржа ≈",
             "ДРР", "Конверсия в корзину", "Остаток, шт", "Себестоимость"]
     head(ws3, 1, cols)
     b, a0 = n - 7, n - 14
@@ -4218,25 +4240,27 @@ async def report_week(request: Request, mp: str = Query(default="all"), tax: flo
         sold = S_(S["sold_r"], b, n); prof = S_(S["profit"], b, n)
         ads = S_(S["ads"], b, n); op = S_(S["opens"], b, n); ca = S_(S["carts"], b, n)
         st = [v for v in S["stock"][b:n] if v == v]
-        rows.append([it["sku"], it.get("nm"), round(S_(S["ord_q"], b, n)), round(orr),
+        rows.append([it["sku"], it.get("nm"), it.get("brand") or ""] + ([it.get("principal")] if has_pr else []) + [round(S_(S["ord_q"], b, n)), round(orr),
                      round(orr / prev - 1, 4) if prev else None, round(prof) if sold else None,
                      round(prof / sold, 4) if sold else None, round(ads / orr, 4) if orr and ads else None,
                      round(ca / op, 4) if op else None, round(st[-1]) if st else None,
                      "есть" if it.get("cogs") else "нет"])
-    rows.sort(key=lambda x: -(x[3] or 0))
-    fmts = [None, "0", "# ##0", "# ##0", "+0%;-0%;0%", "# ##0", "0.0%", "0.0%", "0.0%", "# ##0", None]
+    off = 3 + (1 if has_pr else 0)      # число текстовых колонок до «Заказы, шт»
+    rows.sort(key=lambda x: -(x[off + 1] or 0))
+    fmts = [None, "0", None] + ([None] if has_pr else []) + ["# ##0", "# ##0", "+0%;-0%;0%", "# ##0", "0.0%", "0.0%", "0.0%", "# ##0", None]
     for i, row in enumerate(rows, 2):
         for j, v in enumerate(row, 1):
             c = ws3.cell(row=i, column=j, value=v); c.border = thin
             if fmts[j - 1]:
                 c.number_format = fmts[j - 1]
-            if j == 6 and isinstance(v, (int, float)) and v < 0:
+            if j == off + 4 and isinstance(v, (int, float)) and v < 0:
                 c.font = RED
-    for j, w in enumerate((24, 12, 11, 14, 14, 14, 10, 9, 12, 11, 13), 1):
+    for j, w in enumerate([24, 12, 16] + ([24] if has_pr else []) + [11, 14, 14, 14, 10, 9, 12, 11, 13], 1):
         ws3.column_dimensions[get_column_letter(j)].width = w
-    ws3.freeze_panes = "B2"; ws3.auto_filter.ref = f"A1:K{len(rows) + 1}"
+    ws3.freeze_panes = "B2"; ws3.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{len(rows) + 1}"
     buf = io.BytesIO(); wb.save(buf); buf.seek(0)
-    fname = f"Отчёт {fmt_d(d0)[:5]}–{fmt_d(d1)[:5]}" + (f" {brand}" if brand else "") + ".xlsx"
+    fname = f"Отчёт {fmt_d(d0)[:5]}–{fmt_d(d1)[:5]}" + (f" {principal}" if principal else "") + (f" {brand}" if brand else "") + ".xlsx"
+    fname = fname.replace("/", "-").replace('"', "")
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
 
