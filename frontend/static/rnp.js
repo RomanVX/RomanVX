@@ -236,14 +236,15 @@ function _rnpBlock(it, d, isTotal) {
   const mpb = (it.mps || []).map(p => `<span class="rnp-mp rnp-mp-${p.toLowerCase()}">${p}</span>`).join('');
   const sub = isTotal ? 'все товары кабинета' : RNP.group === 'brand' ? `${it.count || ''} артикулов` :
     [it.name !== it.sku ? esc(it.name) : '', it.nm ? 'nm ' + it.nm : '', it.brand ? esc(it.brand) : ''].filter(Boolean).join(' · ');
+  const nocost = !isTotal && RNP.group === 'sku' && !it.cogs;
   const kpi = (l, v, extra = '', cls = '') => `<div class="rnp-k ${cls}"><span>${l}</span><b>${v}</b>${extra}</div>`;
   const header = `<div class="rnp-bh" onclick="rnpToggle('${esc(id).replace(/'/g, "\\'")}')">
     <i class="bi bi-chevron-${open ? 'down' : 'right'} rnp-chev"></i>${photo}
     <div class="rnp-name"><b>${esc(isTotal ? it.name : it.sku)}</b>${mpb}<div>${sub}</div></div>
     <div class="rnp-kpis">
       ${kpi('Заказы', _rnpFmt(cur, 'rub') + ' ₽', _rnpDelta(cur, prev, 1))}
-      ${kpi('Прибыль ≈', soldR ? _rnpFmt(pCur, 'rub') + ' ₽' : '—', soldR ? _rnpDelta(pCur, pPrev, 1) : '', soldR && pCur < 0 ? 'bad' : '')}
-      ${kpi('Маржа ≈', soldR ? _rnpFmt(pCur / soldR, 'pct') : '—', '', soldR && pCur / soldR < 0 ? 'bad' : '')}
+      ${kpi(nocost ? 'До закупки ≈' : 'Прибыль ≈', soldR ? _rnpFmt(pCur, 'rub') + ' ₽' : '—', soldR ? _rnpDelta(pCur, pPrev, 1) : '', (soldR && pCur < 0 ? 'bad' : '') + (nocost ? ' dim' : ''))}
+      ${kpi(nocost ? 'Маржа до закупки' : 'Маржа ≈', soldR ? _rnpFmt(pCur / soldR, 'pct') : '—', '', (soldR && pCur / soldR < 0 ? 'bad' : '') + (nocost ? ' dim' : ''))}
       ${kpi('ДРР', cur && (d.meta || {}).ads_daily ? _rnpFmt(ads / cur, 'pct') : '—')}
       ${kpi('Запас', covTxt, '', covCls)}
       <div class="rnp-k rnp-k-sp">${_rnpSpark(ordR.slice(from))}</div>
@@ -294,8 +295,8 @@ function _rnpBlock(it, d, isTotal) {
   const per = k => sq ? _rnpFmt((sm[k] || 0) / sq, 'rub', true) + ' ₽' : '—';
   const unit = sq ? `<div class="rnp-unit"><span>На 1 проданную шт ≈</span>
     <b>${_rnpFmt(sm.sold_r / sq, 'rub', true)} ₽</b> цена →
-    себестоимость <b>${per('cost_cogs')}</b> · комиссия <b>${per('cost_comm')}</b> · логистика <b>${per('cost_log')}</b> ·
-    хранение <b>${per('cost_stor')}</b> · реклама <b>${per('ads')}</b>${RNP.tax ? ` · налог <b>${per('cost_tax')}</b>` : ''} →
+    удержания МП <b title="Комиссия, логистика, хранение, штрафы — по юнит-экономике артикула">${per('cost_comm')}</b> ·
+    себестоимость <b>${sm.cost_cogs ? per('cost_cogs') : '—'}</b> · реклама <b>${per('ads')}</b>${RNP.tax ? ` · налог <b>${per('cost_tax')}</b>` : ''} →
     прибыль <b class="${(sm.profit || 0) < 0 ? 'bad' : ''}">${per('profit')}</b>
     ${it.bo ? `<span class="rnp-bo">выкуп ${Object.entries(it.bo).filter(([, v]) => v !== null && v !== undefined).map(([p, v]) => p + ' ' + Math.round(v * 100) + '%').join(' · ')}</span>` : ''}
     ${!isTotal && RNP.group === 'sku' && !it.cogs ? '<span class="rnp-chip warn">нет себестоимости</span>' : ''}</div>` : '';

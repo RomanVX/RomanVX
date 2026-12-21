@@ -36,7 +36,7 @@ document.addEventListener('DOMContentLoaded', _initThemeBtn);
 const API = '';
 let charts = {};
 let sortState = {};
-const dirty = { salesan: true, stocks: true, reviews: true, finance: true, unit: true, repricer: true, tools: true, toolsoz: true, docs: true, fbs: true, dims: true, promo: true, cardsync: true, growth: true, market: true, feedback: true, rnp: true };
+const dirty = { salesan: true, stocks: true, reviews: true, finance: true, unit: true, repricer: true, tools: true, toolsoz: true, docs: true, fbs: true, dims: true, promo: true, cardsync: true, growth: true, market: true, feedback: true, rnp: true, pulse: true, reports: true };
 let _advertData = [];
 let currentTab = 'finance';
 let prodAllData = [];
@@ -84,6 +84,7 @@ async function loadCabinetInfo() {
   }
   applyProfile();
   applyMarketplaces();
+  applyNewMenu();
   try { initGlobalBrand(); } catch (e) { console.warn('brand', e); }
   // скрываем площадки, которых нет в кабинете (ЯМ у Фабрики красоты)
   const mps = _cab.marketplaces || [];
@@ -199,6 +200,86 @@ function applyMarketplaces() {
     while (n && !n.classList.contains('mp-drop-sep')) { if (n.style.display !== 'none') vis = true; n = n.nextElementSibling; }
     if (!vis) sep.style.display = 'none';
   });
+}
+
+// Дашборд 2.0: меню по задачам (Пульс · Деньги · Товары · Продвижение · Запасы ·
+// Покупатели · Отчёты) — пока для кабинетов с РНП (ТЛ, Аврора). Пункты старого
+// меню переносятся как есть (с их скрытием по профилю/площадкам), меняется
+// только раздел, к которому они относятся.
+const NEW_MENU = [
+  { id: 'nsPulse', t: 'Пульс', open: "goNav('pulse','nsPulse')", m: ["'pulse'", "goNav('salesan'"] },
+  { id: 'nsMoney', t: 'Деньги', m: ["'losses'", "goNav('finance'", "goNav('unit'", "'margin'", "'newprod'"] },
+  { id: 'nsGoods', t: 'Товары', m: ["goNav('rnp'", "'wbfunnel'", "'toolsoz','funnel'", "goNav('market'", "'competitors'", "'visuals'", "'nichecalc'", "goNav('growth'", "goNav('cardsync'"] },
+  { id: 'nsPromo', t: 'Продвижение', m: ["'adv'", "'toolsoz','ads'", "'ozpromo'", "'phrases'", "'niche'", "goNav('promo'", "goNav('repricer'"] },
+  { id: 'nsStock', t: 'Запасы', m: ["'wbplan'", "goNav('stocks'", "goNav('fbs'", "'clusters'", "'whstocks'", "'geo'", "'slots'", "supply/export"] },
+  { id: 'nsBuyers', t: 'Покупатели', m: ["goNav('reviews'", "goFb(", "'prod'"] },
+  { id: 'nsReports', t: 'Отчёты', m: ["goNav('reports'"] },
+];
+const MENU_LABELS = { "'wbfunnel'": 'Воронка WB', "'toolsoz','funnel'": 'Воронка Ozon', "'adv'": 'Реклама WB',
+  "'toolsoz','ads'": 'Реклама Ozon (Performance)', "'phrases'": 'Запросы Ozon', "goNav('salesan'": 'Заказы по дням и неделям' };
+
+function applyNewMenu() {
+  if (!_cab || !_cab.rnp || document.getElementById('nsPulse')) return;
+  const menu = document.getElementById('mainMenu');
+  if (!menu) return;
+  const links = [...menu.querySelectorAll('.mp-menu-drop a')];
+  const seen = new Set();
+  const secs = NEW_MENU.map(sec => {
+    const item = document.createElement('div');
+    item.className = 'mp-menu-item'; item.id = sec.id;
+    item.innerHTML = `<button type="button" class="mp-menu-title">${sec.t}</button><div class="mp-menu-drop"></div>`;
+    return { sec, item, drop: item.querySelector('.mp-menu-drop') };
+  });
+  // новые пункты, которых не было в старом меню
+  const extra = [
+    ['nsPulse', "goNav('pulse','nsPulse')", '<b>Пульс: что горит сегодня</b>'],
+    ['nsReports', "goNav('reports','nsReports')", '<b>Отчёт клиенту — скачать</b>'],
+  ];
+  for (const [sid, oc, html] of extra) {
+    const a = document.createElement('a'); a.href = '#'; a.innerHTML = html;
+    a.setAttribute('onclick', oc + ';return false');
+    secs.find(x => x.sec.id === sid).drop.appendChild(a);
+    seen.add(oc);
+  }
+  for (const a of links) {
+    const oc = a.getAttribute('onclick') || a.getAttribute('href') || '';
+    const key = oc.replace(/'nav[A-Za-z]+'/, '').replace(/\s+/g, '');
+    if (seen.has(key) || a.style.display === 'none' || a.hidden) continue;
+    const target = secs.find(x => x.sec.m.some(p => oc.includes(p)));
+    if (!target) continue;           // служебное (документы, габариты, правила ИИ) — в меню аккаунта
+    seen.add(key);
+    if (a.getAttribute('onclick')) a.setAttribute('onclick', a.getAttribute('onclick').replace(/'nav[A-Za-z]+'/, `'${target.sec.id}'`));
+    const lbl = Object.keys(MENU_LABELS).find(p => oc.includes(p));
+    if (lbl) a.innerHTML = MENU_LABELS[lbl];
+    if (oc.includes("goNav('rnp'")) a.innerHTML = '<b>РНП — рука на пульсе</b>';
+    target.drop.appendChild(a);
+  }
+  // РНП — первым в «Товарах»
+  const goods = secs.find(x => x.sec.id === 'nsGoods').drop;
+  const rnpA = [...goods.children].find(a => (a.getAttribute('onclick') || '').includes("'rnp'"));
+  if (rnpA) goods.prepend(rnpA);
+  // служебные пункты → меню аккаунта
+  const acc = document.querySelector('.mp-acc .mp-menu-drop');
+  const sep = acc && acc.querySelector('.mp-drop-sep');
+  for (const a of links) {
+    const oc = a.getAttribute('onclick') || '';
+    if (a.parentNode && a.closest('#mainMenu') && !a.closest('[id^="ns"]') &&
+        (oc.includes("goNav('docs'") || oc.includes("goNav('dims'") || oc.includes("goFb('r'")) && a.style.display !== 'none' && acc) {
+      acc.insertBefore(a, sep);
+    }
+  }
+  // старые разделы убираем, новые ставим; пустые разделы не показываем
+  [...menu.children].forEach(ch => { if (ch.id !== 'navDevelopment') ch.remove(); });
+  for (const { sec, item, drop } of secs) {
+    if (!drop.children.length) continue;
+    const first = drop.querySelector('a');
+    item.querySelector('.mp-menu-title').setAttribute('onclick', sec.open ||
+      (first.getAttribute('onclick') || '').replace(/;\s*return false\s*$/, ''));
+    menu.insertBefore(item, document.getElementById('navDevelopment'));
+  }
+  markNav('nsPulse');
+  // стартовый экран — Пульс (если пользователь ещё никуда не перешёл)
+  if (currentTab === 'finance' || currentTab === 'salesan') currentTab = 'pulse';
 }
 
 // Кабинет клиента агентства (profile = analytics): только аналитические
@@ -601,7 +682,7 @@ function switchTab(name, linkEl) {
   _demoHide();
   document.querySelectorAll('#mainTabs .nav-link').forEach(a => a.classList.remove('active'));
   if (linkEl) linkEl.classList.add('active');
-  ['salesan', 'stocks', 'reviews', 'finance', 'unit', 'repricer', 'tools', 'toolsoz', 'docs', 'fbs', 'dims', 'promo', 'cardsync', 'growth', 'market', 'feedback', 'development', 'rnp'].forEach(t => {
+  ['salesan', 'stocks', 'reviews', 'finance', 'unit', 'repricer', 'tools', 'toolsoz', 'docs', 'fbs', 'dims', 'promo', 'cardsync', 'growth', 'market', 'feedback', 'development', 'rnp', 'pulse', 'reports'].forEach(t => {
     const el = document.getElementById('pane-' + t);
     if (el) el.style.display = t === name ? 'block' : 'none';
   });
@@ -622,7 +703,7 @@ function switchTab(name, linkEl) {
     dirty[name] = false;
     ({ salesan: loadSalesAnalytics, stocks: loadStocks,
        reviews: loadReviews, finance: loadFinance, tools: loadTools, toolsoz: loadOzTool, docs: loadDocs,
-       unit: loadUnitEconomics, repricer: () => loadRepricer(), fbs: loadFbs, dims: loadDims, promo: loadPromo, cardsync: loadCardSync, growth: loadGrowth, market: loadMarket, feedback: loadFb, rnp: () => loadRnp() })[name]();
+       unit: loadUnitEconomics, repricer: () => loadRepricer(), fbs: loadFbs, dims: loadDims, promo: loadPromo, cardsync: loadCardSync, growth: loadGrowth, market: loadMarket, feedback: loadFb, rnp: () => loadRnp(), pulse: () => loadPulse(), reports: () => loadReports() })[name]();
   }
 }
 

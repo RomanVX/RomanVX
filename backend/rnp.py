@@ -79,12 +79,13 @@ async def _unit(mp: str) -> dict:
         if qty <= 0 or rev <= 0:
             continue
         g = lambda k: sum(m.get(k) or 0 for m in ms)
+        # доля продаж, которая остаётся продавцу после всех удержаний площадки
+        # (комиссия, логистика, хранение, штрафы, прочее), до рекламы и закупки —
+        # так прогноз сходится с юниткой, как бы она ни раскладывала статьи
+        keep = (g("payout") + g("advert")) / rev
         out[str(s.get("sku") or "").upper()] = {
             "qty": qty, "mks": [mk for mk, m in (s.get("months") or {}).items() if m in ms],
-            "comm": (g("commission") + g("acquiring")) / rev,
-            "other": (g("penalty") + g("deductions")) / rev,
-            "log": g("delivery") / qty,
-            "stor": (g("storage") + g("acceptance")) / qty,
+            "keep": max(0.0, min(1.0, keep)),
         }
     return out
 
@@ -263,9 +264,8 @@ async def _build(days: int, mp: str, tax: float) -> dict:
                 if not q and not ad:
                     continue
                 sq, sr = q * b, rev * b
-                c_comm = sr * (u["comm"] + u["other"])
-                c_log = sq * u["log"]
-                c_stor = sq * u["stor"]
+                c_comm = sr * (1 - u["keep"])      # все удержания площадки
+                c_log = c_stor = 0.0
                 c_tax = sr * tax
                 c_cogs = sq * cogs if cogs else 0.0
                 S["sold_q"][p][i] += sq

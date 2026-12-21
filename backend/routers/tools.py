@@ -4116,6 +4116,131 @@ async def get_rnp(request: Request, period: int = Query(default=14), mp: str = Q
             "offset": offset, "items": page}
 
 
+@router.get("/pulse")
+async def get_pulse(request: Request, mp: str = Query(default="all"), tax: float = Query(default=0.0)):
+    """Пульс: 8 цифр недели, вердикт, «Что горит» (см. pulse.py)."""
+    import rnp, pulse
+    if not rnp.enabled():
+        return {"error": "Пульс не включён для этого кабинета"}
+    try:
+        return await pulse.build(mp, max(0.0, min(tax, 0.5)),
+                                 (request.query_params.get("brand") or "").strip())
+    except Exception as e:
+        _log.exception("pulse")
+        return {"error": str(e)[:200]}
+
+
+@router.get("/report/week")
+async def report_week(request: Request, mp: str = Query(default="all"), tax: float = Query(default=0.0)):
+    """Отчёт клиенту за неделю (Excel): итоги, что горит, артикулы."""
+    import io
+    import openpyxl
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+    from fastapi.responses import StreamingResponse
+    from urllib.parse import quote
+    import rnp, pulse, config
+    if not rnp.enabled():
+        raise HTTPException(404, "Отчёт не включён для этого кабинета")
+    brand = (request.query_params.get("brand") or "").strip()
+    tax = max(0.0, min(tax, 0.5))
+    p = await pulse.build(mp, tax, brand)
+    data = await rnp.build(14, mp, tax)
+    n = len(data["days"])
+    items = data["items"]
+    if brand:
+        items = [x for x in items if rnp.brand_of(x).lower() == brand.lower()]
+    d0, d1 = p["days"][7], p["days"][-1]
+    fmt_d = lambda d: f"{d[8:10]}.{d[5:7]}.{d[:4]}"
+    wb = openpyxl.Workbook()
+    H = Font(bold=True, color="FFFFFF"); HF = PatternFill("solid", fgColor="1F2937")
+    T = Font(bold=True, size=14); M = Font(color="6B7280", size=9)
+    thin = Border(bottom=Side(style="thin", color="E5E7EB"))
+    RED = Font(color="B91C1C"); GRN = Font(color="047857")
+
+    def head(ws, row, cols):
+        for i, c in enumerate(cols, 1):
+            x = ws.cell(row=row, column=i, value=c)
+            x.font = H; x.fill = HF; x.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    ws = wb.active; ws.title = "Неделя"
+    cab = getattr(config, "CABINET_NAME", "") or ""
+    ws["A1"] = f"Отчёт за неделю {fmt_d(d0)} — {fmt_d(d1)}" + (f" · {cab}" if cab else "") + (f" · бренд {brand}" if brand else "")
+    ws["A1"].font = T
+    ws["A2"] = p["verdict"]; ws["A2"].alignment = Alignment(wrap_text=True)
+    ws.merge_cells("A2:E2"); ws.row_dimensions[2].height = 48
+    head(ws, 4, ["Показатель", "Эта неделя", "Прошлая неделя", "Изменение", ""])
+    r = 5
+    for k in p["kpis"]:
+        v, pv = k["v"], k["p"]
+        pct = k["u"] == "%"
+        ws.cell(row=r, column=1, value=k["l"] + (f", {k['u']}" if not pct else ""))
+        for col, val in ((2, v), (3, pv)):
+            c = ws.cell(row=r, column=col, value=None if val is None else (round(val, 4) if pct else round(val)))
+            c.number_format = "0.0%" if pct else "# ##0"
+        if v is not None and pv:
+            ch = v / pv - 1
+            c = ws.cell(row=r, column=4, value=round(ch, 4)); c.number_format = "+0%;-0%;0%"
+            if k["dir"]:
+                c.font = GRN if (ch > 0) == (k["dir"] > 0) else RED
+        for col in range(1, 5):
+            ws.cell(row=r, column=col).border = thin
+        r += 1
+    ws.cell(row=r + 1, column=1, value="≈ — прогноз по заказам и юнит-экономике до финотчёта маркетплейса. "
+            + ("Налог учтён: " + f"{tax * 100:.1f}%." if tax else "Налог не учтён.")).font = M
+    ws.column_dimensions["A"].width = 30
+    for c in "BCD":
+        ws.column_dimensions[c].width = 18
+
+    ws2 = wb.create_sheet("Что горит")
+    head(ws2, 1, ["Артикул", "Сигнал", "Что видим", "Что делаем", "₽ под угрозой за неделю"])
+    for i, a in enumerate(p["alerts"], 2):
+        for j, v in enumerate([a["sku"], a["title"], a["text"], a["act"], a["dmg"]], 1):
+            c = ws2.cell(row=i, column=j, value=v); c.border = thin
+            if j == 5:
+                c.number_format = "# ##0"
+    for col, w in zip("ABCDE", (24, 18, 46, 42, 16)):
+        ws2.column_dimensions[col].width = w
+
+    ws3 = wb.create_sheet("Артикулы")
+    cols = ["Артикул", "nmId", "Заказы, шт", "Заказы, ₽", "К прошлой неделе", "Прибыль ≈, ₽", "Маржа ≈",
+            "ДРР", "Конверсия в корзину", "Остаток, шт", "Себестоимость"]
+    head(ws3, 1, cols)
+    b, a0 = n - 7, n - 14
+    S_ = lambda arr, x, y: sum(v for v in arr[x:y] if v == v)
+    rows = []
+    for it in items:
+        S = it["series"]
+        orr = S_(S["ord_r"], b, n)
+        if orr <= 0 and S_(S["ord_r"], a0, b) <= 0:
+            continue
+        prev = S_(S["ord_r"], a0, b)
+        sold = S_(S["sold_r"], b, n); prof = S_(S["profit"], b, n)
+        ads = S_(S["ads"], b, n); op = S_(S["opens"], b, n); ca = S_(S["carts"], b, n)
+        st = [v for v in S["stock"][b:n] if v == v]
+        rows.append([it["sku"], it.get("nm"), round(S_(S["ord_q"], b, n)), round(orr),
+                     round(orr / prev - 1, 4) if prev else None, round(prof) if sold else None,
+                     round(prof / sold, 4) if sold else None, round(ads / orr, 4) if orr and ads else None,
+                     round(ca / op, 4) if op else None, round(st[-1]) if st else None,
+                     "есть" if it.get("cogs") else "нет"])
+    rows.sort(key=lambda x: -(x[3] or 0))
+    fmts = [None, "0", "# ##0", "# ##0", "+0%;-0%;0%", "# ##0", "0.0%", "0.0%", "0.0%", "# ##0", None]
+    for i, row in enumerate(rows, 2):
+        for j, v in enumerate(row, 1):
+            c = ws3.cell(row=i, column=j, value=v); c.border = thin
+            if fmts[j - 1]:
+                c.number_format = fmts[j - 1]
+            if j == 6 and isinstance(v, (int, float)) and v < 0:
+                c.font = RED
+    for j, w in enumerate((24, 12, 11, 14, 14, 14, 10, 9, 12, 11, 13), 1):
+        ws3.column_dimensions[get_column_letter(j)].width = w
+    ws3.freeze_panes = "B2"; ws3.auto_filter.ref = f"A1:K{len(rows) + 1}"
+    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+    fname = f"Отчёт {fmt_d(d0)[:5]}–{fmt_d(d1)[:5]}" + (f" {brand}" if brand else "") + ".xlsx"
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
+
+
 @router.get("/wbplan/export")
 async def export_wb_plan(days: int = Query(default=30)):
     """План поставки WB в Excel: артикул × размер — остаток, заказы, скорость, дни, везти."""

@@ -551,7 +551,7 @@ async def _auth_middleware(request, call_next):
 
 
 _BRAND_SKIP = ("/api/cabinet", "/api/auth/", "/api/health", "/api/keys/", "/api/multi",
-               "/api/tools/rnp")   # РНП фильтрует бренд сам и пересчитывает итог
+               "/api/tools/rnp", "/api/tools/pulse", "/api/tools/report/")   # РНП фильтрует бренд сам и пересчитывает итог
 
 
 @app.middleware("http")
