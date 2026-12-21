@@ -114,6 +114,29 @@ def execute(sql: str, params=()):
         con.commit()
 
 
+def transaction(steps: list) -> None:
+    """Несколько запросов одной транзакцией: [(sql, params)] или [(sql, rows, True)].
+    Обрыв процесса посередине (деплой, рестарт по памяти) ничего не теряет —
+    без commit Postgres откатит всё целиком."""
+    with _conn() as con:
+        cur = con.cursor()
+        for st in steps:
+            sql, arg = st[0], st[1]
+            many = len(st) > 2 and st[2]
+            if many:
+                rows = list(arg)
+                if not rows:
+                    continue
+                if IS_PG:
+                    from psycopg2.extras import execute_batch
+                    execute_batch(cur, _tr(sql), rows, page_size=500)
+                else:
+                    cur.executemany(sql, rows)
+            else:
+                cur.execute(_tr(sql), arg)
+        con.commit()
+
+
 def executemany(sql: str, seq):
     rows = list(seq)
     if not rows:

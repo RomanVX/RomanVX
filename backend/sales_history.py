@@ -65,24 +65,20 @@ def _upsert(agg: dict, platform: str, replace_range: bool = False):
     остаются и задваивают историю."""
     if not agg:
         return
-    if replace_range:
-        dates = [d for (d, _sku) in agg.keys()]
-        lo, hi = min(dates), max(dates)
-        db.execute("DELETE FROM sales_daily WHERE platform=? "
-                   "AND sale_date>=? AND sale_date<=?", (platform, lo, hi))
     today = _date.today().isoformat()
     rows = [(d, platform, sku, int(q), float(rev), today)
             for (d, sku), (q, rev) in agg.items()]
-    if db.IS_PG:
-        db.executemany(
-            "INSERT INTO sales_daily (sale_date, platform, sku, qty, revenue, updated_at) "
-            "VALUES (?,?,?,?,?,?) "
-            "ON CONFLICT(sale_date, platform, sku) DO UPDATE SET "
-            "qty=excluded.qty, revenue=excluded.revenue, updated_at=excluded.updated_at",
-            rows,
-        )
-    else:
-        db.executemany("INSERT OR REPLACE INTO sales_daily VALUES (?,?,?,?,?,?)", rows)
+    ins = ("INSERT INTO sales_daily (sale_date, platform, sku, qty, revenue, updated_at) "
+           "VALUES (?,?,?,?,?,?) ON CONFLICT(sale_date, platform, sku) DO UPDATE SET "
+           "qty=excluded.qty, revenue=excluded.revenue, updated_at=excluded.updated_at"
+           if db.IS_PG else "INSERT OR REPLACE INTO sales_daily VALUES (?,?,?,?,?,?)")
+    steps = []
+    if replace_range:
+        dates = [d for (d, _sku) in agg.keys()]
+        steps.append(("DELETE FROM sales_daily WHERE platform=? AND sale_date>=? AND sale_date<=?",
+                      (platform, min(dates), max(dates))))
+    steps.append((ins, rows, True))
+    db.transaction(steps)      # удаление окна и запись — атомарно
     _log.info("sales_daily: upserted %d rows for %s", len(rows), platform)
 
 
@@ -159,11 +155,20 @@ def persist_wb_funnel(rows: list[dict]):
         if not dts:
             return
         lo, hi = min(dts), max(dts)
-        for plat in ("WB_ORDERS", "WB_CANCELS"):
-            db.execute("DELETE FROM sales_daily WHERE platform=? "
-                       "AND sale_date>=? AND sale_date<=?", (plat, lo, hi))
-        _upsert(agg_o, "WB_ORDERS")
-        _upsert(agg_c, "WB_CANCELS")
+        # удаление окна и запись — одной транзакцией: если процесс оборвётся
+        # посередине (деплой), история не останется с дырой
+        today = _date.today().isoformat()
+        ins = ("INSERT INTO sales_daily (sale_date, platform, sku, qty, revenue, updated_at) "
+               "VALUES (?,?,?,?,?,?) ON CONFLICT(sale_date, platform, sku) DO UPDATE SET "
+               "qty=excluded.qty, revenue=excluded.revenue, updated_at=excluded.updated_at"
+               if db.IS_PG else "INSERT OR REPLACE INTO sales_daily VALUES (?,?,?,?,?,?)")
+        steps = []
+        for plat, agg in (("WB_ORDERS", agg_o), ("WB_CANCELS", agg_c)):
+            steps.append(("DELETE FROM sales_daily WHERE platform=? AND sale_date>=? AND sale_date<=?",
+                          (plat, lo, hi)))
+            steps.append((ins, [(d, plat, sku, int(q), float(rev), today)
+                                for (d, sku), (q, rev) in agg.items()], True))
+        db.transaction(steps)
         import time
         import snapshot
         snapshot.save("wb_funnel_state", {"ts": time.time(), "lo": lo, "hi": hi})
