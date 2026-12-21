@@ -4116,7 +4116,7 @@ async def get_rnp(request: Request, period: int = Query(default=14), mp: str = Q
         items = sorted(items, key=keyf)
     limit = max(1, min(limit, 100))
     page = [rnp.unpack(x) for x in items[offset:offset + limit]]
-    head = {k: v for k, v in data.items() if k not in ("items", "brands", "total")}
+    head = {k: v for k, v in data.items() if k not in ("items", "brands", "principals", "total")}
     return {**head, "total": rnp.unpack(total), "count": len(items),
             "offset": offset, "items": page}
 
