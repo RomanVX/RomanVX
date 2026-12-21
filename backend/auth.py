@@ -132,6 +132,13 @@ def check_request(request: Request) -> Response | None:
     path = request.url.path
     if not path.startswith("/api/") or any(path.startswith(p) for p in _PUBLIC_PREFIXES):
         return None
+    # обработка 1С бухгалтерии: только выгрузка недели, заголовок X-Onec-Token = env ONEC_API_TOKEN
+    onec_tok = os.getenv("ONEC_API_TOKEN", "")
+    onec_hdr = request.headers.get("x-onec-token", "")
+    if path == "/api/agents/onec/export" and request.method == "GET" and len(onec_tok) >= 24 and onec_hdr \
+            and hmac.compare_digest(onec_hdr, onec_tok):
+        request.state.user = {"login": "1c", "role": "viewer"}
+        return None
     sess = _session_of(request)
     if not sess:
         return JSONResponse({"detail": "Не авторизован"}, status_code=401)

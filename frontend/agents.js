@@ -343,12 +343,13 @@ function editAgent() {
   $('agentForm').innerHTML = `<div class="form" style="margin:6px 0 12px;max-width:820px">
     <div><label>Название</label><input id="aName" value="${esc(a.name)}"></div>
     <div><label>Юр. лицо / ИП</label><input id="aLegal" value="${esc(a.legal)}"></div>
+    <div><label>ИНН (для 1С)</label><input id="aInn" inputmode="numeric" maxlength="12" value="${esc(a.inn || '')}"></div>
     <div><label>Вознаграждение, %</label><input class="num" id="aRate" value="${(Math.round(a.rate * 10000) / 100).toLocaleString('ru-RU')}"></div>
     <div><button class="btn pri" onclick="saveAgent(${a.id})">Сохранить</button></div></div>`;
 }
 async function saveAgent(id) {
   try {
-    await post('/agent', { id, name: $('aName').value, legal: $('aLegal').value, rate: parseNum($('aRate').value) });
+    await post('/agent', { id, name: $('aName').value, legal: $('aLegal').value, inn: $('aInn').value, rate: parseNum($('aRate').value) });
     toast('Сохранено'); S.state = null; route();
   } catch (e) { toast(e.message, true); }
 }

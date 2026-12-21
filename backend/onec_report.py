@@ -21,7 +21,7 @@ _log = logging.getLogger("onec")
 FIELDS = ["rrdId", "reportId", "reportType", "nmId", "brandName", "docTypeName", "sellerOperName", "quantity",
           "retailPriceWithDisc", "retailAmount", "forPay", "ppvzReward", "acquiringFee", "vw", "vwNds",
           "deliveryService", "paidStorage", "paidAcceptance", "penalty", "cashbackAmount",
-          "cashbackCommissionChange", "deduction", "additionalPayment", "rebillLogisticCost", "srid"]
+          "cashbackCommissionChange", "deduction", "additionalPayment", "rebillLogisticCost", "srid", "vendorCode"]
 _PAGE = 10_000
 LOG_OP = "Возмещение издержек по перемещению и операционной обработке товара"
 METRICS = ("sales", "returns", "pr", "ah", "pvz", "acq", "vw", "dlv", "stor", "acc", "pen", "penret",
@@ -71,6 +71,19 @@ def _aggregate(rows: list, acc: dict) -> None:
         if ret and op == "Возврат":
             a["returns"] += _f(r.get("retailPriceWithDisc")) * _f(r.get("quantity"))
         a["pr"] += s * _f(r.get("retailAmount"))
+        # строки товаров для «Отчёта комитенту» 1С: артикул продавца × продажи/возвраты;
+        # сумма — Пр (основной отчёт) или «К перечислению» (выкуп), количество — только из продаж/возвратов
+        vc = (r.get("vendorCode") or "").strip()
+        val = s * _f(r.get("retailAmount") if rt == "1" else r.get("forPay"))
+        q = s * _f(r.get("quantity")) if op in ("Продажа", "Возврат") else 0.0
+        if val or q:
+            g = acc["goods"].setdefault(rt, {}).setdefault(brand, {}).setdefault(vc, [0.0, 0.0, 0.0, 0.0, []])
+            i = 2 if ret else 0
+            g[i] += q
+            g[i + 1] += val
+            nm = r.get("nmId")
+            if nm and nm not in g[4]:
+                g[4].append(nm)
         a["ah"] += s * _f(r.get("forPay"))
         a["pvz"] += s * _f(r.get("ppvzReward"))
         a["acq"] += s * _f(r.get("acquiringFee"))
@@ -98,7 +111,7 @@ def _aggregate(rows: list, acc: dict) -> None:
 async def fetch_week(pfrom: str, pto: str) -> dict:
     import wb_finance_client as wfc
     url = f"{wfc.FINANCE_BASE}/api/finance/v1/sales-reports/detailed"
-    acc = {"agg": {}, "nrows": {}, "reports": {}, "deductions": [], "rebill": 0.0}
+    acc = {"agg": {}, "nrows": {}, "reports": {}, "deductions": [], "rebill": 0.0, "goods": {}}
     rrd, total = 0, 0
     while True:
         resp = await wfc._finance_post(url, {"dateFrom": pfrom, "dateTo": pto, "limit": _PAGE, "rrdId": rrd,
@@ -397,6 +410,132 @@ def compute(pfrom: str, pto: str) -> dict:
             "promo_total": round(promo_total, 2), "promo_ded": round(promo_ded, 2),
             "mixed": mixed, "unmapped": unmapped, "ads_window": window, "ads_days": _ads_days(ads),
             "ads_error": ads.get("error", ""), "entities": [{"key": k, "name": ents[k][0]} for k in keys]}
+
+
+def col_totals(c: dict) -> dict:
+    """Итоги юрлица: AH с выкупом, реклама, база, наше вознаграждение, к перечислению."""
+    m = c["m"]
+    ah_total = round(m["ah"] + c["b"]["ah"], 2)
+    ads = round(c["promo"] + c["media"], 2)
+    other = (m["dlv"] + m["stor"] + m["acc"] + m["pen"] - m["penret"] + m["cb"] - m["cbret"] + m["loy"]
+             + m["ded"] - m["addp"])
+    base = round(ah_total - other - ads, 2)
+    fee = round(max(0.0, base) * c["rate"], 2) if c["rate"] else None
+    payout = round(base - fee, 2) if fee is not None else None
+    return {"ah_total": ah_total, "ads": ads, "base": base, "fee": fee, "payout": payout}
+
+
+# ── Выгрузка для «Отчёта комитенту» 1С ────────────────────────────────────────
+
+# строки вкладки «Вознаграждения и удержания WB»: (код, название, метрика или реклама, с НДС)
+WB_LINES = [
+    ("pvz", "Возмещение за выдачу и возврат товаров на ПВЗ", "pvz", False),
+    ("acq", "Компенсация платёжных услуг / комиссия за интеграцию платёжных сервисов", "acq", False),
+    ("vw", "Вознаграждение Вайлдберриз (ВВ) с НДС", "vw", True),
+    ("dlv", "Услуги по доставке товара покупателю", "dlv", False),
+    ("stor", "Хранение", "stor", False),
+    ("acc", "Услуга по обработке товара", "acc", False),
+    ("pen", "Штраф (за вычетом возвратов штрафов)", "pen-penret", False),
+    ("cb", "Баллы за отзывы (за вычетом возврата баллов)", "cb-cbret", False),
+    ("loy", "Стоимость участия в программе лояльности", "loy", True),
+    ("ded", "Удержание", "ded", False),
+    ("addp", "Доплаты и компенсации (+)", "addp", False),
+    ("promo", "ВБ Продвижение (реклама по УПД)", "promo", True),
+    ("media", "WB Медиа (реклама по УПД)", "media", True),
+]
+_KIND = {(1, 0): "sale", (1, 2): "return", (2, 0): "vykup", (2, 2): "vykup_return"}
+
+
+def _vat_rate() -> float:
+    _init()
+    r = db.fetchone("SELECT value FROM onec_settings WHERE key = 'vat'")
+    try:
+        return float(r[0]) if r and r[0] else 22.0
+    except ValueError:
+        return 22.0
+
+
+def _vat(x: float, rate: float) -> float:
+    return round(x * rate / (100 + rate), 2)
+
+
+def _spread(total: float, weights: list) -> list:
+    """Распределить сумму по строкам пропорционально весам, копейки — на самую крупную строку."""
+    w = sum(weights)
+    if not weights or not w:
+        return [0.0] * len(weights)
+    out = [round(total * x / w, 2) for x in weights]
+    i = max(range(len(weights)), key=lambda j: abs(weights[j]))
+    out[i] = round(out[i] + round(total - sum(out), 2), 2)
+    return out
+
+
+def export(pfrom: str, pto: str) -> dict:
+    """Неделя для загрузки в 1С: по каждому принципалу — товары по артикулам, удержания WB, вознаграждение."""
+    res = compute(pfrom, pto)
+    data = _stored(pfrom, pto)[0]
+    if "goods" not in data:
+        raise LookupError("Неделя загружена до появления строк товаров — нажмите «Обновить из WB»")
+    ents, ent_of = _entities()
+    from routers import agents
+    inn = {str(a["id"]): a.get("inn") or "" for a in agents._agents()}
+    vat = _vat_rate()
+    goods: dict = {}         # ключ юрлица → (артикул, тип отчёта, возврат) → [кол-во, сумма, nm]
+    for rt, by_brand in data["goods"].items():
+        for brand, arts in by_brand.items():
+            k = ent_of(brand)
+            for vc, g in arts.items():
+                for i in (0, 2):
+                    if not g[i] and abs(g[i + 1]) < 0.005:
+                        continue
+                    t = goods.setdefault(k, {}).setdefault((vc, int(rt), i), [0.0, 0.0, []])
+                    t[0] += g[i]
+                    t[1] += g[i + 1]
+                    t[2] += [n for n in g[4] if n not in t[2]]
+    out, warnings = [], []
+    for c in res["cols"]:
+        if c["key"] == NONE_KEY:
+            warnings.append("Есть бренды без принципала («НЕ РАСПРЕДЕЛЕНО») — разнесите их в реестре брендов")
+            continue
+        if c["key"] == "own":
+            continue
+        tot = col_totals(c)
+        rows = sorted(goods.get(c["key"], {}).items(), key=lambda x: (x[0][1], x[0][0].lower(), x[0][2]))
+        lines = [{"article": vc, "kind": _KIND[(rt, i)], "qty": round(v[0], 3), "sum": round(v[1], 2),
+                  "nm": sorted(v[2])} for (vc, rt, i), v in rows]
+        fee = tot["fee"] or 0.0
+        wts = [ln["sum"] for ln in lines]
+        for ln, f, fv in zip(lines, _spread(fee, wts), _spread(_vat(fee, vat), wts)):
+            ln["fee"] = f
+            ln["fee_vat"] = fv
+        m = c["m"]
+        wb = []
+        for code, name, src, with_vat in WB_LINES:
+            if src in ("promo", "media"):
+                x = c[src]
+            elif "-" in src:          # в 1С одной строкой, как в ТЛТЛ-000081: баллы 24 600 − 24 550 = 50
+                a_, b_ = src.split("-")
+                x = m[a_] - m[b_]
+            else:
+                x = m[src]
+            if abs(x) < 0.005:
+                continue
+            wb.append({"code": code, "name": name, "sum": round(x, 2), "vat_rate": vat if with_vat else None,
+                       "vat": _vat(x, vat) if with_vat else 0.0})
+        w = []
+        if not inn.get(c["key"]):
+            w.append("Нет ИНН в карточке принципала — 1С не найдёт контрагента")
+        if c["rate"] is None:
+            w.append("Нет ставки вознаграждения")
+        if [ln for ln in lines if not ln["article"]]:
+            w.append("Есть строки без артикула продавца")
+        out.append({"key": c["key"], "name": c["name"], "inn": inn.get(c["key"], ""), "brands": c["brands"],
+                    "rate": c["rate"], "goods": lines, "goods_total": round(sum(ln["sum"] for ln in lines), 2),
+                    "wb": wb, "fee": round(fee, 2), "fee_vat": _vat(fee, vat), "vat_rate": vat,
+                    "base": tot["base"], "payout": tot["payout"], "warnings": w})
+    return {"pfrom": pfrom, "pto": pto, "week": date.fromisoformat(pfrom).isocalendar()[1],
+            "reports": res["reports"], "loaded_at": res["loaded_at"], "ads_window": res["ads_window"],
+            "principals": out, "warnings": warnings}
 
 
 # ── Файл ─────────────────────────────────────────────────────────────────────

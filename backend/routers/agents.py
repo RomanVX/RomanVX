@@ -65,6 +65,10 @@ def _init():
         return
     db.execute(f"CREATE TABLE IF NOT EXISTS ag_agents ({_ID}, name TEXT, legal TEXT, "
                "rate REAL DEFAULT 0.07, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1)")
+    try:
+        db.execute("ALTER TABLE ag_agents ADD COLUMN inn TEXT")      # ИНН — поиск контрагента в 1С
+    except Exception:
+        pass
     db.execute("CREATE TABLE IF NOT EXISTS ag_brands (brand TEXT PRIMARY KEY, agent_id INTEGER, "
                "own INTEGER DEFAULT 0)")
     db.execute("CREATE TABLE IF NOT EXISTS ag_wb (pfrom TEXT, pto TEXT, brand TEXT, goods REAL, qty INTEGER, "
@@ -385,9 +389,9 @@ def _brand_map() -> tuple[dict, set]:
 
 
 def _agents() -> list[dict]:
-    rows = db.fetchall("SELECT id, name, legal, rate, sort, active FROM ag_agents ORDER BY sort, id")
+    rows = db.fetchall("SELECT id, name, legal, rate, sort, active, inn FROM ag_agents ORDER BY sort, id")
     return [{"id": r[0], "name": r[1], "legal": r[2] or "", "rate": float(r[3] if r[3] is not None else 0.07),
-             "sort": r[4], "active": bool(r[5])} for r in rows]
+             "sort": r[4], "active": bool(r[5]), "inn": r[6] or ""} for r in rows]
 
 
 def _wb_by_agent(bmap: dict) -> dict:
@@ -515,7 +519,7 @@ def _build() -> dict:
 # ── API: чтение ─────────────────────────────────────────────────────────────
 
 def _summary(a: dict) -> dict:
-    return {k: a[k] for k in ("id", "name", "legal", "rate", "active", "brands", "accrued", "paid", "debt",
+    return {k: a[k] for k in ("id", "name", "legal", "inn", "rate", "active", "brands", "accrued", "paid", "debt",
                               "pending_n", "pending_sum", "last_approved", "fee_total")}
 
 
@@ -651,16 +655,20 @@ async def save_agent(payload: dict, request: Request):
     if not 0 <= rate < 1:
         raise HTTPException(400, "Ставка от 0 до 100%")
     legal = str(payload.get("legal") or "").strip()
+    inn = "".join(ch for ch in str(payload.get("inn") or "") if ch.isdigit())
+    if inn and len(inn) not in (10, 12):
+        raise HTTPException(400, "ИНН — 10 цифр (организация) или 12 (ИП)")
     aid = payload.get("id")
 
     def _save():
         _init()
         if aid:
-            db.execute("UPDATE ag_agents SET name = ?, legal = ?, rate = ? WHERE id = ?", (name, legal, rate, int(aid)))
+            db.execute("UPDATE ag_agents SET name = ?, legal = ?, rate = ?, inn = ? WHERE id = ?",
+                       (name, legal, rate, inn, int(aid)))
             return int(aid)
         n = db.fetchone("SELECT COALESCE(MAX(sort), 0) + 1 FROM ag_agents")[0]
-        return _insert_id("INSERT INTO ag_agents (name, legal, rate, sort, active) VALUES (?,?,?,?,1)",
-                          (name, legal, rate, n))
+        return _insert_id("INSERT INTO ag_agents (name, legal, rate, sort, active, inn) VALUES (?,?,?,?,1,?)",
+                          (name, legal, rate, n, inn))
     new_id = await asyncio.to_thread(_save)
     await asyncio.to_thread(_log_action, _who(request), "agent", f"{new_id} {name} {rate}")
     return {"ok": True, "id": new_id}
@@ -1236,14 +1244,7 @@ async def onec_week(pfrom: str, pto: str):
     except LookupError as e:
         raise HTTPException(404, str(e))
     for c in res["cols"]:
-        m = c["m"]
-        c["ah_total"] = round(m["ah"] + c["b"]["ah"], 2)
-        c["ads"] = round(c["promo"] + c["media"], 2)
-        other = (m["dlv"] + m["stor"] + m["acc"] + m["pen"] - m["penret"] + m["cb"] - m["cbret"] + m["loy"]
-                 + m["ded"] - m["addp"])
-        c["base"] = round(c["ah_total"] - other - c["ads"], 2)
-        c["fee"] = round(max(0.0, c["base"]) * c["rate"], 2) if c["rate"] else None
-        c["payout"] = round(c["base"] - c["fee"], 2) if c["fee"] is not None else None
+        c.update(oc.col_totals(c))
         c.pop("m"); c.pop("b")
     return res
 
@@ -1274,6 +1275,17 @@ async def onec_xlsx(pfrom: str, pto: str):
     body, fname = await asyncio.to_thread(oc.build_xlsx, res)
     return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename=\"onec.xlsx\"; filename*=UTF-8''{quote(fname)}"})
+
+
+@router.get("/onec/export")
+async def onec_export(pfrom: str, pto: str):
+    """Неделя для обработки 1С «Отчёт комитенту»: принципалы, товары по артикулам, удержания WB, вознаграждение.
+    Доступ — сессия дашборда или заголовок X-Onec-Token (только этот адрес)."""
+    import onec_report as oc
+    try:
+        return await asyncio.to_thread(oc.export, _check_date(pfrom, "pfrom"), _check_date(pto, "pto"))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
 
 
 @router.get("/onec/ads_raw")
