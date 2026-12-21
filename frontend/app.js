@@ -278,8 +278,6 @@ function applyNewMenu() {
     menu.insertBefore(item, document.getElementById('navDevelopment'));
   }
   markNav('nsPulse');
-  // стартовый экран — Пульс (если пользователь ещё никуда не перешёл)
-  if (currentTab === 'finance' || currentTab === 'salesan') currentTab = 'pulse';
 }
 
 // Кабинет клиента агентства (profile = analytics): только аналитические
@@ -6577,7 +6575,11 @@ async function initDashboard() {
       (saved.tab !== 'development' || canOpenDevelopment())) {
     try { _navRestore(saved); restored = true; } catch (e) { console.warn('nav restore', e); }
   }
-  if (!restored) switchTab('salesan', document.querySelector('#mainTabs .nav-link'));
+  if (!restored) {
+    // Дашборд 2.0 (новое меню): стартуем с Пульса, иначе — «Заказы»
+    if (document.getElementById('nsPulse')) { switchTab('pulse', null); markNav('nsPulse'); }
+    else switchTab('salesan', document.querySelector('#mainTabs .nav-link'));
+  }
   setInterval(() => { markAllDirty(); switchTab(currentTab); }, 30 * 60 * 1000);
 
   // Preload all other tabs in background so switching feels instant
