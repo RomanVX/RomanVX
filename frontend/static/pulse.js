@@ -177,7 +177,131 @@ async function loadReports() {
     ${(PULSE.principals || []).length ? `<div class="rp-list"><div class="pl-h">Отдельно по принципалам <span>каждому — только его товары</span></div>
       ${PULSE.principals.map(p => `<div class="rp-row"><span>${esc(p)}</span>
         <button class="rp-btn2" onclick="reportDownload(this, '${esc(p).replace(/'/g, "\\'")}')"><i class="bi bi-download"></i> Скачать</button></div>`).join('')}</div>` : ''}
-    <div class="rnp-foot">Налог и площадка берутся из настроек РНП. Прибыль помечена ≈ — прогноз до финотчёта маркетплейса.</div>`;
+    <div class="rnp-foot">Налог и площадка берутся из настроек РНП. Прибыль помечена ≈ — прогноз до финотчёта маркетплейса.</div>
+    ${(PULSE.principals || []).length ? '<div id="onecWrap" class="oc-wrap"></div>' : ''}`;
+  if ((PULSE.principals || []).length) loadOnec();
+}
+
+// ── Расчёт для 1С по принципалам (WB, по неделям отчёта) ──
+const ONEC = { weeks: [], open: null, week: null, timer: null };
+const _ocM = v => v === null || v === undefined ? '—' : Math.round(v).toLocaleString('ru-RU');
+const _ocD = s => s.split('-').reverse().slice(0, 2).join('.');
+
+async function loadOnec() {
+  const el = document.getElementById('onecWrap');
+  if (!el) return;
+  let d;
+  try { d = await fetchJSON('/api/agents/onec/weeks', 30000); } catch (e) { el.innerHTML = ''; return; }
+  ONEC.weeks = d.weeks || [];
+  ONEC.state = d;
+  renderOnec();
+  clearTimeout(ONEC.timer);
+  if (d.loading) ONEC.timer = setTimeout(async () => {
+    await loadOnec();
+    if (!ONEC.state.loading && ONEC.open) onecOpen(ONEC.open, true);
+  }, 5000);
+}
+
+function renderOnec() {
+  const el = document.getElementById('onecWrap');
+  if (!el) return;
+  const st = ONEC.state || {};
+  const rows = ONEC.weeks.map(w => {
+    const id = w.pfrom + '_' + w.pto;
+    const busy = st.loading === `${w.pfrom}…${w.pto}`;
+    const open = ONEC.open === id;
+    return `<div class="oc-row ${open ? 'open' : ''}">
+      <div class="oc-h">
+        <span class="oc-w">Неделя ${w.week}</span><span class="oc-p">${_ocD(w.pfrom)}–${_ocD(w.pto)}.${w.pto.slice(0, 4)}</span>
+        <span class="oc-st">${busy ? `<span class="spinner-border spinner-border-sm"></span> ${esc(st.progress || 'загружаем отчёт WB…')}`
+          : w.loaded_at ? 'отчёт WB загружен' : 'отчёт WB ещё не загружен'}</span>
+        <span class="oc-act">
+          ${w.loaded_at ? `<button class="rp-btn2" onclick="onecOpen('${id}')"><i class="bi bi-list-check"></i> ${open ? 'Скрыть' : 'Проверить'}</button>
+            <button class="rp-btn oc-dl" onclick="onecDownload(this, '${w.pfrom}', '${w.pto}')"><i class="bi bi-download"></i> Скачать для 1С</button>`
+          : `<button class="rp-btn2" ${st.loading ? 'disabled' : ''} onclick="onecLoad('${w.pfrom}', '${w.pto}')"><i class="bi bi-cloud-download"></i> Загрузить из WB</button>`}
+        </span>
+      </div>
+      ${open ? `<div class="oc-body">${ONEC.week ? _onecDetail(ONEC.week, w) : '<span class="spinner-border spinner-border-sm"></span>'}</div>` : ''}
+    </div>`;
+  }).join('');
+  el.innerHTML = `<div class="rp-card oc-card">
+      <div class="rp-ic"><i class="bi bi-calculator"></i></div>
+      <div class="rp-body"><b>Расчёт для 1С по принципалам · WB</b>
+        <div>Файл бухгалтерии по неделе отчёта WB: продажи, комиссии, вычеты и реклама по каждому юрлицу, вознаграждение и к перечислению партнёру.
+          Отчёт WB грузится один раз (1–3 минуты), дальше файл собирается сразу.</div></div>
+    </div>
+    ${st.error ? `<div class="oc-err">Ошибка загрузки: ${esc(st.error)}</div>` : ''}
+    <div class="oc-list">${rows || '<div class="oc-empty">Недель отчётов WB пока нет</div>'}</div>`;
+}
+
+function _onecDetail(r, w) {
+  const ents = r.entities || [];
+  const warn = [];
+  if (r.ads_error) warn.push('Реклама по кампаниям не загрузилась: ' + esc(r.ads_error) + ' — нажмите «Обновить из WB».');
+  if (r.promo_total && !r.promo_ded) warn.push(`Списания по кампаниям ${_ocM(r.promo_total)} ₽ не нашлись среди удержаний отчёта — отметьте строку рекламы вручную ниже.`);
+  if (r.promo_ded && r.promo_total && Math.abs(r.promo_ded - r.promo_total) >= 1) warn.push(`Строка рекламы в отчёте ${_ocM(r.promo_ded)} ₽, списания по кампаниям ${_ocM(r.promo_total)} ₽ — разнесено пропорционально.`);
+  if ((r.mixed || []).length) warn.push('Кампании с товарами нескольких юрлиц (разнесены по числу артикулов): ' + r.mixed.map(m => esc(m.name || m.id) + ' ' + _ocM(m.sum) + ' ₽').join(', '));
+  if ((r.unmapped || []).length) warn.push('Кампании без бренда — в «НЕ РАСПРЕДЕЛЕНО»: ' + r.unmapped.map(m => esc(m.name || m.id)).join(', '));
+  const cols = r.cols.map(c => `<tr class="${c.key === 'none' ? 'oc-none' : ''}"><td><b>${esc(c.name)}</b><small>${esc(c.brands || '')}</small></td>
+    <td>${_ocM(c.ah_total)}</td><td>${_ocM(c.ads)}</td><td>${_ocM(c.base)}</td>
+    <td>${c.rate ? (c.rate * 100).toFixed(1).replace('.0', '') + '%' : ''}</td><td>${c.fee === null ? '' : _ocM(c.fee)}</td>
+    <td><b>${c.payout === null ? '' : _ocM(c.payout)}</b></td></tr>`).join('');
+  const kinds = [['promo', 'Реклама WB Продвижение (по кампаниям)'], ['media', 'WB Медиа → юрлицо'], ['hold', 'Удержание → юрлицо']];
+  const ded = (r.deductions || []).map(d => `<tr><td>${_ocM(d.amount)} ₽</td>
+    <td><select class="rnp-sel" onchange="onecAdj('${w.pfrom}','${w.pto}','${esc(d.srid)}', this.value, this.parentNode.nextElementSibling.firstChild.value)">
+      ${kinds.map(([k, l]) => `<option value="${k}" ${d.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><select class="rnp-sel" ${d.kind === 'promo' ? 'disabled' : ''} onchange="onecAdj('${w.pfrom}','${w.pto}','${esc(d.srid)}', this.parentNode.previousElementSibling.firstChild.value, this.value)">
+      ${d.kind === 'media' ? '<option value="">— выберите —</option>' : ''}${ents.map(e => `<option value="${e.key}" ${d.entity === e.key ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></td>
+    <td class="oc-auto">${d.auto ? 'авто' : 'вручную'}</td></tr>`).join('');
+  return `${warn.map(x => `<div class="oc-warn"><i class="bi bi-exclamation-triangle"></i> ${x}</div>`).join('')}
+    <table class="oc-t"><thead><tr><th>Юрлицо</th><th>Сумма AH с выкупом</th><th>Реклама</th><th>После вычетов и рекламы</th><th>%</th><th>Вознаграждение</th><th>К перечислению партнёру</th></tr></thead>
+      <tbody>${cols}</tbody></table>
+    ${ded ? `<div class="pl-h oc-dh">Удержания в отчёте WB <span>реклама WB Продвижение делится по кампаниям; WB Медиа и прочие удержания — укажите юрлицо</span></div>
+      <table class="oc-t oc-ded"><tbody>${ded}</tbody></table>` : ''}
+    <div class="oc-foot">Отчёт WB загружен ${esc((r.loaded_at || '').replace('T', ' ').slice(0, 16))} UTC ·
+      <a href="#" onclick="onecLoad('${w.pfrom}','${w.pto}');return false">Обновить из WB</a></div>`;
+}
+
+async function onecOpen(id, keep) {
+  if (ONEC.open === id && !keep) { ONEC.open = null; ONEC.week = null; renderOnec(); return; }
+  ONEC.open = id; ONEC.week = null; renderOnec();
+  const [pfrom, pto] = id.split('_');
+  try { ONEC.week = await fetchJSON(`/api/agents/onec/week?pfrom=${pfrom}&pto=${pto}`, 60000); }
+  catch (e) { ONEC.week = null; ONEC.open = null; alert('Не удалось посчитать неделю: ' + (e.message || e)); }
+  renderOnec();
+}
+
+async function onecLoad(pfrom, pto) {
+  try {
+    const r = await fetch(`${API}/api/agents/onec/load`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pfrom, pto }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'HTTP ' + r.status);
+  } catch (e) { alert('Не удалось начать загрузку: ' + (e.message || e)); }
+  loadOnec();
+}
+
+async function onecAdj(pfrom, pto, srid, kind, entity) {
+  try {
+    const r = await fetch(`${API}/api/agents/onec/adj`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pfrom, pto, srid, kind, entity: kind === 'promo' ? '' : entity }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'HTTP ' + r.status);
+  } catch (e) { alert('Не сохранилось: ' + (e.message || e)); }
+  onecOpen(pfrom + '_' + pto, true);
+}
+
+async function onecDownload(btn, pfrom, pto) {
+  const old = btn.innerHTML; btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Собираем…';
+  try {
+    const r = await fetch(`${API}/api/agents/onec/xlsx?pfrom=${pfrom}&pto=${pto}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const cd = r.headers.get('content-disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : 'Расчёт для 1С.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) { alert('Не удалось собрать файл: ' + (e.message || e)); }
+  finally { btn.disabled = false; btn.innerHTML = old; }
 }
 
 async function reportDownload(btn, principal) {

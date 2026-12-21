@@ -1299,3 +1299,29 @@ table.pl-tb td small { margin-left:6px; color:var(--muted); } .pl-neg { color:va
 .rp-row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-top:1px solid var(--border); }
 .rp-btn2 { border:1px solid var(--brand); color:var(--brand); background:transparent; border-radius:9px; padding:5px 14px; font-weight:600; font-size:13px; }
 .rp-btn2:hover { background:var(--brand-soft); }
+
+/* Расчёт для 1С */
+.oc-wrap { margin-top:22px; }
+.oc-list { border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--surface); }
+.oc-row + .oc-row { border-top:1px solid var(--border); }
+.oc-h { display:flex; align-items:center; gap:14px; padding:10px 14px; flex-wrap:wrap; }
+.oc-w { font-weight:600; min-width:84px; }
+.oc-p { color:var(--ink-2); font-variant-numeric:tabular-nums; min-width:150px; }
+.oc-st { color:var(--muted); font-size:12.5px; flex:1; }
+.oc-act { display:flex; gap:8px; }
+.oc-dl { padding:6px 14px; font-size:13px; animation:none; }
+.oc-body { padding:4px 14px 14px; background:var(--surface-2); }
+.oc-t { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:13px; margin-top:8px; }
+.oc-t th { color:var(--muted); font-weight:500; font-size:11.5px; text-align:right; padding:6px 8px; border-bottom:1px solid var(--border); }
+.oc-t th:first-child, .oc-t td:first-child { text-align:left; }
+.oc-t td { text-align:right; padding:6px 8px; border-bottom:1px solid var(--border); }
+.oc-t td small { display:block; color:var(--muted); font-size:11px; }
+.oc-t tr.oc-none td { background:rgba(220,53,69,.08); }
+.oc-ded td { text-align:left; }
+.oc-ded td:first-child { text-align:right; width:130px; font-weight:600; }
+.oc-auto { color:var(--muted); font-size:12px; }
+.oc-dh { margin-top:14px; }
+.oc-warn { margin-top:8px; padding:7px 10px; border-radius:8px; background:rgba(255,193,7,.12); font-size:12.5px; }
+.oc-err { margin:8px 0; color:#d33; font-size:13px; }
+.oc-foot { margin-top:10px; color:var(--muted); font-size:12px; }
+.oc-empty { padding:14px; color:var(--muted); }

@@ -1198,3 +1198,79 @@ async def export_report(agent_id: int, month: str):
         return wb
     wb = await asyncio.to_thread(_make)
     return _xlsx_response(wb, f"Отчёт агента принципалу {a['name']} {month}.xlsx")
+
+
+# ── Недельный расчёт для 1С (файл бухгалтерии) — onec_report.py ─────────────
+
+@router.get("/onec/weeks")
+async def onec_weeks():
+    import onec_report as oc
+
+    def _q():
+        _init()
+        oc._init()
+        loaded = {(a, b): t for a, b, t in db.fetchall("SELECT pfrom, pto, loaded_at FROM onec_week")}
+        rows = db.fetchall("SELECT pfrom, pto FROM ag_periods ORDER BY pfrom DESC")
+        return [{"pfrom": a, "pto": b, "week": date.fromisoformat(a).isocalendar()[1],
+                 "loaded_at": loaded.get((a, b))} for a, b in rows[:12]]
+    return {"weeks": await asyncio.to_thread(_q), "loading": oc._state["loading"],
+            "progress": oc._state["progress"], "error": oc._state["error"]}
+
+
+@router.post("/onec/load")
+async def onec_load(payload: dict):
+    import onec_report as oc
+    pfrom = _check_date(str(payload.get("pfrom") or ""), "pfrom")
+    pto = _check_date(str(payload.get("pto") or ""), "pto")
+    if oc._state["loading"]:
+        raise HTTPException(409, "Уже загружается неделя " + oc._state["loading"])
+    asyncio.create_task(oc.load(pfrom, pto))
+    return {"ok": True}
+
+
+@router.get("/onec/week")
+async def onec_week(pfrom: str, pto: str):
+    import onec_report as oc
+    try:
+        res = await asyncio.to_thread(oc.compute, _check_date(pfrom, "pfrom"), _check_date(pto, "pto"))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    for c in res["cols"]:
+        m = c["m"]
+        c["ah_total"] = round(m["ah"] + c["b"]["ah"], 2)
+        c["ads"] = round(c["promo"] + c["media"], 2)
+        other = (m["dlv"] + m["stor"] + m["acc"] + m["pen"] - m["penret"] + m["cb"] - m["cbret"] + m["loy"]
+                 + m["ded"] - m["addp"])
+        c["base"] = round(c["ah_total"] - other - c["ads"], 2)
+        c["fee"] = round(max(0.0, c["base"]) * c["rate"], 2) if c["rate"] else None
+        c["payout"] = round(c["base"] - c["fee"], 2) if c["fee"] is not None else None
+        c.pop("m"); c.pop("b")
+    return res
+
+
+@router.post("/onec/adj")
+async def onec_adj(payload: dict, request: Request):
+    import onec_report as oc
+    _need_editor(request)
+    pfrom = _check_date(str(payload.get("pfrom") or ""), "pfrom")
+    pto = _check_date(str(payload.get("pto") or ""), "pto")
+    kind = str(payload.get("kind") or "")
+    if kind not in ("", "promo", "media", "hold"):
+        raise HTTPException(400, "kind")
+    await asyncio.to_thread(oc.set_adj, pfrom, pto, str(payload.get("srid") or "")[:80], kind,
+                            str(payload.get("entity") or "")[:20])
+    _log_action(_who(request), "onec_adj", f"{pfrom} {payload.get('srid')} {kind} {payload.get('entity')}")
+    return {"ok": True}
+
+
+@router.get("/onec/xlsx")
+async def onec_xlsx(pfrom: str, pto: str):
+    import onec_report as oc
+    from urllib.parse import quote
+    try:
+        res = await asyncio.to_thread(oc.compute, _check_date(pfrom, "pfrom"), _check_date(pto, "pto"))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    body, fname = await asyncio.to_thread(oc.build_xlsx, res)
+    return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename=\"onec.xlsx\"; filename*=UTF-8''{quote(fname)}"})
