@@ -687,15 +687,24 @@ async def get_supply_orders() -> list[dict]:
         return []
     states = ["DATA_FILLING", "READY_TO_SUPPLY", "ACCEPTED_AT_SUPPLY_WAREHOUSE",
               "IN_TRANSIT", "ACCEPTANCE_AT_STORAGE_WAREHOUSE"]
-    data = await _post("/v3/supply-order/list",
-                       {"filter": {"states": states}, "limit": 50,
-                        "sort_by": "ORDER_CREATION", "sort_dir": "DESC",
-                        "last_id": ""})
-    ids = data.get("order_ids") or []
-    if not ids:
-        return []
-    det = await _post("/v3/supply-order/get", {"order_ids": [str(i) for i in ids[:50]]})
-    return det.get("orders") or []
+    ids: list = []
+    last = ""
+    for _page in range(10):              # до 1000 заявок; обычно одна страница
+        data = await _post("/v3/supply-order/list",
+                           {"filter": {"states": states}, "limit": 100,
+                            "sort_by": "ORDER_CREATION", "sort_dir": "DESC",
+                            "last_id": last})
+        chunk = data.get("order_ids") or []
+        ids.extend(chunk)
+        last = data.get("last_id") or ""
+        if len(chunk) < 100 or not last:
+            break
+    orders: list[dict] = []
+    for i in range(0, len(ids), 50):      # get принимает до 50 id
+        det = await _post("/v3/supply-order/get",
+                          {"order_ids": [str(x) for x in ids[i:i + 50]]})
+        orders.extend(det.get("orders") or [])
+    return orders
 
 
 async def get_order_timeslots(order_id: int) -> dict:

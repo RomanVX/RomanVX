@@ -5235,7 +5235,7 @@ async def supply_orders(request: Request):
         slim.append({"order_id": o.get("order_id"),
                      "number": o.get("order_number") or o.get("supply_order_number"),
                      "state": o.get("state"),
-                     "dropoff": (o.get("dropoff_warehouse") or {}).get("name"),
+                     "dropoff": (o.get("drop_off_warehouse") or o.get("dropoff_warehouse") or {}).get("name"),
                      "created": (o.get("created_date") or "")[:16],
                      "timeslot": ts})
     return {"orders": slim}
@@ -5286,376 +5286,82 @@ async def asset_get(name: str):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
-# ══ Короба (грузоместа) заявок Ozon из файла производства ════════════════════
-_BOX_ALIAS = {"питер": "санкт петербург", "спб": "санкт петербург",
-              "мск": "москва", "екб": "екатеринбург"}
-
-
-def _box_norm(s) -> str:
-    """Нормализация имени кластера: буквы+пробелы, нижний регистр."""
-    s = re.sub(r"[^а-яёa-z ]", " ", str(s or "").lower().replace("-", " "))
-    s = " ".join(s.split())
-    return _BOX_ALIAS.get(s.replace(" ", ""), _BOX_ALIAS.get(s, s))
-
-
-def _box_cluster_match(file_name: str, api_name: str) -> bool:
-    """«Санк Петербург» ↔ «Санкт-Петербург и СЗО», «Москва» ↔ «Москва, МО и
-    Дальние регионы»: каждый токен из файла находится в API-имени по префиксу."""
-    ftoks = _box_norm(file_name).split()
-    atoks = _box_norm(api_name).split()
-    if not ftoks or not atoks:
-        return False
-    return all(any(a.startswith(f) or f.startswith(a) for a in atoks)
-               for f in ftoks)
+# ══ Короба (грузоместа) поставок Ozon: таблица на отгрузку → Ozon → этикетки ══
+# логика — backend/ozon_boxes.py
+@router.get("/supply/list")
+async def supply_list(request: Request):
+    """Текущие поставки Ozon: слот, кластер, статус, шт, короба в Ozon."""
+    _owner_only(request)
+    import ozon_boxes
+    try:
+        rows = await ozon_boxes.supplies()
+    except Exception as e:
+        return {"error": _http_err(e)}
+    for r in rows:
+        r.pop("bundle_id", None)
+    return {"supplies": rows}
 
 
 @router.post("/supply/boxes/upload")
-async def supply_boxes_upload(request: Request, file: UploadFile = File(...)):
-    """Файл производства (лист «отгрузка OZON»): строки SKU×короб×кластер.
-    Короб целиком едет на один кластер («Новый кластер», иначе «Кластер»)."""
+async def supply_boxes_upload(request: Request, files: list[UploadFile] = File(...)):
+    """Одна или несколько «Таблица на отгрузку (N).xlsx»: каждая находит свою
+    поставку по кластеру и составу. Ничего не заливает — только план и сверка."""
     _owner_only(request)
-    import io
-    import openpyxl
-    import snapshot as _snap
-    raw = await file.read()
+    import ozon_boxes
+    data = [(f.filename or "файл.xlsx", await f.read()) for f in files[:40]]
     try:
-        wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
+        return await ozon_boxes.match_files(data)
     except Exception as e:
-        return {"error": f"Не смог открыть XLSX: {str(e)[:200]}"}
-    ws = None
-    for name in wb.sheetnames:
-        hdr = [str(c.value or "").strip().lower() for c in wb[name][1]]
-        if any("короб" in h for h in hdr) and any("кластер" in h for h in hdr) \
-                and any("ozon" in h or "озон" in h for h in hdr):
-            ws = wb[name]
-            break
-    if ws is None:
-        return {"error": "Не нашёл лист с колонками «Кластер» и «Коробов OZON» "
-                         "(обычно лист «отгрузка OZON»)"}
-    hdr = [str(c.value or "").strip().lower() for c in ws[1]]
-
-    def col(*words, exclude=()):
-        for j, h in enumerate(hdr):
-            if any(w in h for w in words) and not any(x in h for x in exclude):
-                return j
-        return -1
-
-    c_art = col("артикул")
-    c_bar = col("штрихкод")
-    c_cl = col("кластер", exclude=("новый",))
-    c_qty = col("шт", exclude=("штрихкод",))
-    c_box = col("короб")
-    c_exp = col("срок")
-    c_wave = col("волна")
-    c_new = col("новый")
-    c_date = col("дата")
-    if -1 in (c_art, c_bar, c_cl, c_qty, c_box):
-        return {"error": f"Не хватает колонок (артикул/штрихкод/кластер/шт/короб), заголовок: {hdr}"}
-
-    boxes: dict[str, dict] = {}
-    conflicts: list[str] = []
-    for r in ws.iter_rows(min_row=2, values_only=True):
-        art = str(r[c_art] or "").strip() if c_art < len(r) else ""
-        if not art:
-            continue
-        try:
-            box_no = int(float(str(r[c_box]).strip()))
-            qty = int(float(str(r[c_qty]).strip()))
-        except (TypeError, ValueError):
-            continue
-        if qty <= 0:
-            continue
-        src = str(r[c_cl] or "").strip()
-        target = str(r[c_new] or "").strip() if (c_new >= 0 and c_new < len(r)
-                                                 and r[c_new]) else src
-        wave = ""
-        if c_wave >= 0 and c_wave < len(r) and r[c_wave]:
-            # волны бывают с буквой («Волна 3а») — цифру с суффиксом целиком,
-            # иначе «3» и «3а» слипнутся в одну волну
-            m = re.search(r"(\d+\s*[а-яёa-z]?)", str(r[c_wave]).lower())
-            wave = m.group(1).replace(" ", "") if m else str(r[c_wave]).strip()
-        exp = None
-        if c_exp >= 0 and c_exp < len(r) and hasattr(r[c_exp], "strftime"):
-            exp = r[c_exp].strftime("%Y-%m-%dT00:00:00Z")
-        sup_date = ""
-        if c_date >= 0 and c_date < len(r) and r[c_date]:
-            v = r[c_date]
-            sup_date = v.strftime("%d.%m") if hasattr(v, "strftime") \
-                else str(v).strip()[:10]
-        key = f"{src}|{box_no}"
-        b = boxes.setdefault(key, {"src": src, "box": box_no, "target": target,
-                                   "wave": wave, "date": sup_date, "items": []})
-        if b["target"] != target or b["wave"] != wave:
-            conflicts.append(f"{src} короб {box_no}: разные кластер/волна в строках")
-        b["items"].append({"offer_id": art, "barcode": str(r[c_bar] or "").strip(),
-                           "quantity": qty, "expires_at": exp})
-    plan = sorted(boxes.values(), key=lambda b: (b["src"], b["box"]))
-    if not plan:
-        return {"error": "Не разобрал ни одного короба — проверь файл"}
-    await asyncio.to_thread(_snap.save, "supply_boxes_plan", plan)
-    waves: dict[str, int] = {}
-    wave_dates: dict[str, str] = {}
-    for b in plan:
-        w = b["wave"] or "?"
-        waves[w] = waves.get(w, 0) + 1
-        if b.get("date") and not wave_dates.get(w):
-            wave_dates[w] = b["date"]
-    return {"boxes": len(plan), "items": sum(len(b["items"]) for b in plan),
-            "qty": sum(i["quantity"] for b in plan for i in b["items"]),
-            "waves": dict(sorted(waves.items())),
-            "wave_dates": wave_dates,
-            "clusters": sorted({b["target"] for b in plan}),
-            "conflicts": sorted(set(conflicts))[:10]}
-
-
-async def _box_match_order(order_id: int, wave: str):
-    """Заявка + её поставки-кластера + короба выбранной волны по кластерам."""
-    import ozon_client
-    import snapshot as _snap
-    plan = await asyncio.to_thread(_snap.load, "supply_boxes_plan", None) or []
-    if not plan:
-        raise HTTPException(400, "Сначала загрузи файл с коробами")
-    orders = await ozon_client.get_supply_orders()
-    order = next((o for o in orders
-                  if str(o.get("order_id")) == str(order_id)), None)
-    if not order:
-        raise HTTPException(404, "Заявка не найдена")
-    names = await ozon_client.get_cluster_names()
-    supplies = []
-    for s in order.get("supplies") or []:
-        cid = int(s.get("macrolocal_cluster_id") or 0)
-        supplies.append({"supply_id": s.get("supply_id"),
-                         "bundle_id": s.get("bundle_id"),
-                         "cluster_id": cid,
-                         "cluster": names.get(cid, f"кластер {cid}")})
-    wave = str(wave or "").strip()
-    # файл может быть без колонки «Волна» — тогда берём все короба
-    waves_present = any(str(b.get("wave") or "").strip() for b in plan)
-    matched: dict[int, list] = {sp["supply_id"]: [] for sp in supplies}
-    unmatched = []
-    for b in plan:
-        if waves_present and wave and str(b.get("wave")) != wave:
-            continue
-        sp = next((sp for sp in supplies
-                   if _box_cluster_match(b["target"], sp["cluster"])), None)
-        if sp:
-            matched[sp["supply_id"]].append(b)
-        else:
-            unmatched.append(b)
-    return order, supplies, matched, unmatched
-
-
-@router.get("/supply/boxes/match")
-async def supply_boxes_match(request: Request, order_id: int, wave: str = "1"):
-    """Сверка: короба из файла против состава заявки, по каждому кластеру."""
-    _owner_only(request)
-    import ozon_client
-    order, supplies, matched, unmatched = await _box_match_order(order_id, wave)
-    out = []
-    for sp in supplies:
-        boxes = matched.get(sp["supply_id"]) or []
-        bundle = await ozon_client.get_bundle_items([sp["bundle_id"]]) \
-            if sp["bundle_id"] else []
-        need: dict[str, int] = {}
-        for it in bundle:
-            bc = str(it.get("barcode") or "")
-            need[bc] = need.get(bc, 0) + int(it.get("quantity") or 0)
-        got: dict[str, int] = {}
-        for b in boxes:
-            for it in b["items"]:
-                got[it["barcode"]] = got.get(it["barcode"], 0) + it["quantity"]
-        diffs = []
-        for bc in sorted(set(need) | set(got)):
-            if need.get(bc, 0) != got.get(bc, 0):
-                art = next((i.get("offer_id") for i in bundle
-                            if str(i.get("barcode")) == bc), None) \
-                    or next((i["offer_id"] for b in boxes for i in b["items"]
-                             if i["barcode"] == bc), bc)
-                diffs.append({"offer_id": art, "in_order": need.get(bc, 0),
-                              "in_file": got.get(bc, 0)})
-        out.append({"cluster": sp["cluster"], "supply_id": sp["supply_id"],
-                    "boxes": len(boxes), "qty": sum(got.values()),
-                    "order_qty": sum(need.values()),
-                    "ok": bool(boxes) and not diffs, "diffs": diffs[:15]})
-    return {"order": order.get("order_number"), "wave": wave, "clusters": out,
-            "unmatched": sorted({f"{b['target']} ({b['src']} короб {b['box']})"
-                                 for b in unmatched})[:20]}
+        return {"error": _http_err(e)}
 
 
 @router.post("/supply/boxes/apply")
 async def supply_boxes_apply(request: Request, body: dict):
-    """Заливка коробов в Ozon по каждой поставке заявки (cargoes/create,
-    replace: старые грузоместа удаляются)."""
+    """{supply_ids:[…]} — залить короба из плана (грузоместа поставки заменяются)."""
     _owner_only(request)
-    import ozon_client
-    order_id = int(body.get("order_id") or 0)
-    wave = str(body.get("wave") or "1")
-    order, supplies, matched, _ = await _box_match_order(order_id, wave)
-    results = []
-    for sp in supplies:
-        boxes = matched.get(sp["supply_id"]) or []
-        if not boxes:
-            results.append({"cluster": sp["cluster"],
-                            "status": "SKIP", "note": "в файле нет коробов"})
-            continue
-        bundle = await ozon_client.get_bundle_items([sp["bundle_id"]]) \
-            if sp["bundle_id"] else []
-        by_bar = {str(i.get("barcode") or ""): i for i in bundle}
-        cargoes = []
-        for b in sorted(boxes, key=lambda x: (x["src"], x["box"])):
-            items = []
-            for it in b["items"]:
-                bi = by_bar.get(it["barcode"]) or {}
-                item = {"barcode": it["barcode"],
-                        "offer_id": bi.get("offer_id") or it["offer_id"],
-                        "quantity": int(it["quantity"]),
-                        "quant": int(bi.get("quant") or 1)}
-                if it.get("expires_at"):
-                    item["expires_at"] = it["expires_at"]
-                items.append(item)
-            cargoes.append({"key": f"{b['src']}-{b['box']}",
-                            "value": {"type": "BOX", "items": items}})
-        if len(cargoes) > 30:
-            results.append({"cluster": sp["cluster"], "status": "FAILED",
-                            "note": f"{len(cargoes)} коробок — лимит 30"})
-            continue
+    import ozon_boxes
+    out = []
+    for k, sid in enumerate(body.get("supply_ids") or []):
+        if k:
+            await asyncio.sleep(1.5)
         try:
-            resp = await ozon_client.cargoes_create(
-                sp["supply_id"], cargoes, delete_current=True)
+            out.append(await ozon_boxes.apply(int(sid)))
         except Exception as e:
-            results.append({"cluster": sp["cluster"], "status": "FAILED",
-                            "note": _http_err(e)})
-            continue
-        op = resp.get("operation_id") or ""
-        status, err = ("UNKNOWN", resp.get("errors"))
-        for _i in range(20):
-            if not op:
-                break
-            await asyncio.sleep(3)
-            try:
-                info = await ozon_client.cargoes_create_info(op)
-            except Exception:
-                continue
-            status = info.get("status") or "UNKNOWN"
-            if status in ("SUCCESS", "FAILED"):
-                err = info.get("errors")
-                if status == "SUCCESS":
-                    # ключ короба → cargo_id (нужно для именных этикеток)
-                    import snapshot as _snap
-                    cmap = await asyncio.to_thread(
-                        _snap.load, "supply_cargo_map", None) or {}
-                    pairs = {}
-                    for c in (info.get("result") or {}).get("cargoes") or []:
-                        cid = (c.get("value") or {}).get("cargo_id")
-                        if c.get("key") and cid:
-                            pairs[c["key"]] = int(cid)
-                    if pairs:
-                        cmap[str(sp["supply_id"])] = pairs
-                        await asyncio.to_thread(
-                            _snap.save, "supply_cargo_map", cmap)
-                break
-        note = None
-        if err and (err.get("error_reasons") or err.get("items_validation")):
-            note = str(err)[:400]
-        results.append({"cluster": sp["cluster"], "boxes": len(cargoes),
-                        "status": status, "note": note})
-    return {"order": order.get("order_number"), "wave": wave, "results": results}
+            out.append({"supply_id": sid, "status": "FAILED", "note": _http_err(e)})
+    return {"results": out}
 
 
 @router.get("/supply/labels")
-async def supply_labels(request: Request, order_id: int):
-    """ZIP с PDF-этикетками грузомест: файл на каждый кластер заявки."""
+async def supply_labels(request: Request, supply_ids: str = "", all: int = 0):
+    """Этикетки коробов: одна поставка → PDF, несколько (или all=1 — все открытые
+    с коробами) → ZIP. Страницы по порядку коробов, подписано «КОРОБ N из M»."""
     _owner_only(request)
+    from urllib.parse import quote
+    from fastapi.responses import Response
+    import ozon_boxes
+    ids = [int(x) for x in re.findall(r"\d+", supply_ids or "")]
+    if all and not ids:
+        ids = [s["supply_id"] for s in await ozon_boxes.supplies(
+            states=ozon_boxes.OPEN_STATES, with_units=False) if s["boxes"]]
+    if not ids:
+        raise HTTPException(400, "Нет поставок с коробами")
+    files = await ozon_boxes.labels(ids[:40])
+
+    def disp(name, ascii_name):
+        return {"Content-Disposition": f"attachment; filename={ascii_name}; "
+                                       f"filename*=UTF-8''{quote(name)}"}
+    if len(files) == 1 and isinstance(files[0][1], bytes):
+        return Response(files[0][1], media_type="application/pdf",
+                        headers=disp(files[0][0], f"labels_{ids[0]}.pdf"))
     import io as _io
     import zipfile as _zf
-    from urllib.parse import quote
-    from fastapi.responses import StreamingResponse
-    import ozon_client
-    orders = await ozon_client.get_supply_orders()
-    order = next((o for o in orders
-                  if str(o.get("order_id")) == str(order_id)), None)
-    if not order:
-        raise HTTPException(404, "Заявка не найдена")
-    names = await ozon_client.get_cluster_names()
-    import snapshot as _snap
-    cmap = await asyncio.to_thread(_snap.load, "supply_cargo_map", None) or {}
-    plan = await asyncio.to_thread(_snap.load, "supply_boxes_plan", None) or []
-    # (исходный кластер, № короба) → куда едет («Новый кластер»)
-    targets = {(b["src"], int(b["box"])): b.get("target") or b["src"]
-               for b in plan}
-
-    import httpx as _httpx
-
-    async def _label_pdf(supply_id, cargo_ids=None) -> bytes:
-        # Ozon режет cargoes-label/create по лимиту «в секунду»: на 429 ждём
-        # дольше, чем общий ретрай в ozon_client._post (2–8 с не хватает)
-        for attempt in range(6):
-            try:
-                resp = await ozon_client.cargoes_label_create(supply_id, cargo_ids)
-                break
-            except _httpx.HTTPStatusError as e:
-                if e.response.status_code != 429 or attempt == 5:
-                    raise
-                await asyncio.sleep(5 * (attempt + 1))
-        op = resp.get("operation_id")
-        if not op:
-            raise RuntimeError(str(resp.get("errors") or resp)[:300])
-        for _i in range(30):
-            await asyncio.sleep(2)
-            st = await ozon_client.cargoes_label_get(op)
-            stat = st.get("status") or ""
-            if stat == "SUCCESS":
-                res = st.get("result") or {}
-                url = res.get("file_url") or res.get("file_guid")
-                if not url:
-                    raise RuntimeError("SUCCESS без ссылки на файл")
-                return await ozon_client.download_label_file(url)
-            if stat == "FAILED":
-                raise RuntimeError(str(st.get("errors") or "FAILED")[:300])
-        raise RuntimeError("этикетки не готовы за 60 секунд")
-
     buf = _io.BytesIO()
     with _zf.ZipFile(buf, "w", _zf.ZIP_DEFLATED) as zf:
-        for s in order.get("supplies") or []:
-            cid = int(s.get("macrolocal_cluster_id") or 0)
-            cluster = names.get(cid, f"кластер {cid}")
-            sid = s.get("supply_id")
-            boxes = cmap.get(str(sid)) or {}
-            try:
-                if boxes:
-                    # PDF на каждый короб: «Короб N (откуда) NEW куда.pdf»;
-                    # несколько коробов в кластере — в папке кластера
-                    folder = f"{cluster}/" if len(boxes) > 1 else ""
-                    for i, key in enumerate(sorted(boxes)):
-                        src, _, num = key.rpartition("-")
-                        try:
-                            n = int(num)
-                        except ValueError:
-                            src, n = key, 0
-                        target = str(targets.get((src, n), cluster)).strip()
-                        if i:
-                            await asyncio.sleep(1.5)   # не упираться в лимит Ozon
-                        name = f"{folder}Короб {n} ({src.strip()}) NEW {target}"
-                        try:
-                            pdf = await _label_pdf(sid, [boxes[key]])
-                        except Exception as e:
-                            # один короб не вышел — остальные короба кластера не теряем
-                            zf.writestr(f"{name}_ОШИБКА.txt", _http_err(e))
-                            continue
-                        zf.writestr(f"{name}.pdf", pdf)
-                else:
-                    # заливали не через дашборд — общий PDF поставки
-                    pdf = await _label_pdf(sid)
-                    zf.writestr(f"{cluster}.pdf", pdf)
-            except Exception as e:
-                zf.writestr(f"{cluster}_ОШИБКА.txt", _http_err(e))
-    buf.seek(0)
-    num = str(order.get("order_number") or order_id).replace("/", "-")
-    fname = quote(f"Этикетки_{num}.zip")
-    return StreamingResponse(
-        buf, media_type="application/zip",
-        headers={"Content-Disposition":
-                 f"attachment; filename=labels_{num}.zip; filename*=UTF-8''{fname}"})
+        for name, data in files:
+            zf.writestr(name, data)
+    stamp = (datetime.utcnow() + timedelta(hours=3)).strftime("%d.%m %H-%M")   # МСК
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers=disp(f"Этикетки коробов Ozon {stamp}.zip", "ozon_labels.zip"))
 
 
 def _watch_list_load():

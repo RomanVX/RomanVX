@@ -52,6 +52,13 @@
 - `wb_finance_client.py` — finance-api (лимит 1 req/мин, паузы до 60с).
 - `ozon_client.py`, `ozon_perf_client.py` (реклама Ozon, OAuth
   client_credentials), `ym_client.py`.
+- `ozon_boxes.py` — короба поставок Ozon FBO (Склад → «Ozon: поставки»):
+  «Таблица на отгрузку (N).xlsx» (лист «отгрузка OZON») сама находит поставку
+  по кластеру и точному составу; заливка `cargoes/create` (ключ = № короба,
+  `v2/cargoes/create/info` даёт № → cargo_id, kv `supply_box_numbers`);
+  этикетки `cargoes-label` → PyMuPDF: страницы по № короба + «КОРОБ N из M»
+  (шрифт `backend/assets/fonts/DejaVuSans-Bold.ttf`). Повторная заливка
+  меняет cargo_id — напечатанные этикетки становятся недействительны.
 - `sales_history.py` — таблица sales_daily (дата × платформа × SKU):
   вечная история продаж (WB API отдаёт только 90 дней — НЕ терять БД).
 - `cost_store.py` — себестоимости; `catalog.py`/`catalog_fk.py` — SKU-карты

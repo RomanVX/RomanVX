@@ -4329,17 +4329,18 @@ function renderGeo() {
   wrap.innerHTML = html;
 }
 
-// ── Охота за слотами поставки Ozon ───────────────────────────────────────────
+// ── Охота за слотами + короба и этикетки поставок Ozon ──────────────────────
 let _slotsData = null;
 async function loadSlots(refresh) {
   const wrap = document.getElementById('toolsOzWrap');
   if (!wrap || _ozTool !== 'slots') return;
-  wrap.innerHTML = '<div class="text-center text-secondary py-4"><span class="spinner-border me-2"></span>Загружаем заявки и статус охоты…</div>';
+  if (!_slotsData || refresh)
+    wrap.innerHTML = '<div class="text-center text-secondary py-4"><span class="spinner-border me-2"></span>Загружаем поставки Ozon…</div>';
   try {
-    const [orders, watch] = await Promise.all([
-      fetchJSON('/api/tools/supply/orders', 60000).catch(e => ({ error: e.message })),
+    const [list, watch] = await Promise.all([
+      fetchJSON('/api/tools/supply/list', 120000).catch(e => ({ error: e.message })),
       fetchJSON('/api/tools/supply/watch', 15000).catch(() => null)]);
-    _slotsData = { orders, watch };
+    _slotsData = { list, watch };
     renderSlots();
   } catch (e) {
     wrap.innerHTML = `<div class="alert alert-danger mt-2">Ошибка: ${esc(e.message)}</div>`;
@@ -4356,171 +4357,174 @@ function slotsWatchDraft() {
   if (v) slotsWatch({ draft_id: v });
 }
 
-// Короба из файла производства → грузоместа Ozon + этикетки
-let _slotsBoxes = null, _slotsMatch = {}, _slotsApply = {};
-async function slotsBoxUpload(input) {
-  const f = input.files[0];
-  if (!f) return;
+// Таблицы на отгрузку → сверка с поставками → короба в Ozon → этикетки
+let _boxUp = null, _boxApply = null, _boxSel = new Set(), _lblSel = new Set();
+const _BOX_ST = {
+  ok: ['bg-success', 'сходится — можно заливать'],
+  already: ['bg-secondary', 'уже залито этим составом'],
+  replace: ['bg-warning text-dark', 'в Ozon другие короба — заменятся'],
+  diff: ['bg-danger', 'состав не сходится с заявкой'],
+  duplicate: ['bg-secondary', 'дубль'],
+  no_order: ['bg-danger', 'заявка не найдена'],
+  error: ['bg-danger', 'не прочитался'],
+};
+
+async function boxUpload(input) {
+  const fl = [...(input.files || [])];
+  if (!fl.length) return;
   const fd = new FormData();
-  fd.append('file', f);
-  const el = document.getElementById('slotBoxInfo');
-  if (el) el.innerHTML = '<span class="spinner-border spinner-border-sm"></span> разбираю файл…';
+  fl.forEach(f => fd.append('files', f));
+  _boxUp = { loading: true, n: fl.length };
+  _boxApply = null;
+  renderSlots();
   try {
     const r = await fetch('/api/tools/supply/boxes/upload', { method: 'POST', body: fd });
     const j = await r.json();
-    if (j.error) { if (el) el.innerHTML = `<span class="text-danger">${esc(j.error)}</span>`; return; }
-    _slotsBoxes = j;
-    _slotsMatch = {}; _slotsApply = {};
-    renderSlots();
+    _boxUp = r.ok && !j.error ? j : { error: j.detail || j.error || ('HTTP ' + r.status) };
+    _boxSel = new Set((_boxUp.results || []).filter(x => x.status === 'ok' || x.status === 'replace').map(x => x.supply_id));
   } catch (e) {
-    if (el) el.innerHTML = `<span class="text-danger">Ошибка: ${esc(e.message)}</span>`;
+    _boxUp = { error: e.message };
   }
   input.value = '';
+  renderSlots();
+  if (_boxUp && (_boxUp.results || []).some(x => x.status === 'already')) loadSlots();
 }
 
-function _slotsHasWaves() {
-  // селектор волны — только когда волны реально есть в загруженном файле;
-  // без файла и в файлах без колонки «Волна» заливаются все короба
-  return !!_slotsBoxes && Object.keys(_slotsBoxes.waves || {}).some(k => k !== '?');
-}
+function boxToggle(set, id, on) { on ? set.add(id) : set.delete(id); renderSlots(); }
 
-function _slotWave() {
-  if (!_slotsHasWaves()) return '';
-  return document.getElementById('slotWave')?.value || '1';
-}
-
-async function slotsBoxMatch(orderId) {
-  _slotsMatch[orderId] = { loading: true };
+async function boxApply() {
+  const ids = [..._boxSel];
+  if (!ids.length) return;
+  const repl = (_boxUp.results || []).filter(x => ids.includes(x.supply_id) && x.status !== 'ok').length;
+  if (!confirm(`Залить короба в Ozon: ${ids.length} поставок?` +
+      (repl ? `\n\nВ ${repl} из них короба заменятся — старые этикетки этих поставок станут недействительны.` : ''))) return;
+  _boxApply = { loading: true };
   renderSlots();
   try {
-    _slotsMatch[orderId] = await fetchJSON(
-      `/api/tools/supply/boxes/match?order_id=${orderId}&wave=${encodeURIComponent(_slotWave())}`, 180000);
-  } catch (e) {
-    _slotsMatch[orderId] = { error: e.message };
-  }
-  renderSlots();
-}
-
-async function slotsBoxApply(orderId) {
-  if (!confirm('Залить короба в Ozon по этой заявке? Существующие грузоместа в ней будут заменены составом из файла.')) return;
-  _slotsApply[orderId] = { loading: true };
-  renderSlots();
-  try {
-    const r = await fetch('/api/tools/supply/boxes/apply', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: orderId, wave: _slotWave() }) });
+    const r = await fetch('/api/tools/supply/boxes/apply', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ supply_ids: ids }) });
     const j = await r.json();
-    _slotsApply[orderId] = r.ok ? j : { error: j.detail || j.error || ('HTTP ' + r.status) };
+    _boxApply = r.ok ? j : { error: j.detail || j.error || ('HTTP ' + r.status) };
+    if (r.ok) { _boxSel.clear(); (j.results || []).forEach(x => x.status === 'SUCCESS' && _lblSel.add(x.supply_id)); }
   } catch (e) {
-    _slotsApply[orderId] = { error: e.message };
+    _boxApply = { error: e.message };
   }
   renderSlots();
+  loadSlots();
 }
 
-function _slotsBoxRow(o) {
-  const m = _slotsMatch[o.order_id], a = _slotsApply[o.order_id];
-  if (!m && !a) return '';
-  let inner = '';
-  if (m) {
-    if (m.loading) inner += '<div class="small text-secondary"><span class="spinner-border spinner-border-sm"></span> сверяю с составом заявки…</div>';
-    else if (m.error) inner += `<div class="small text-danger">Сверка: ${esc(m.error)}</div>`;
-    else {
-      inner += `<table class="table table-sm mb-1" style="font-size:.8rem"><thead><tr>
-        <th>Кластер</th><th>Коробов</th><th>Шт (файл)</th><th>Шт (заявка)</th><th>Статус</th></tr></thead><tbody>` +
-        (m.clusters || []).map(c => `<tr>
-          <td>${esc(c.cluster)}</td><td>${c.boxes}</td><td>${c.qty}</td><td>${c.order_qty}</td>
-          <td>${c.ok ? '<span class="text-success">сходится</span>'
-                     : c.boxes ? '<span class="text-danger">расхождения: ' +
-                       esc((c.diffs || []).map(d => `${d.offer_id}: файл ${d.in_file} / заявка ${d.in_order}`).join('; ')) + '</span>'
-                     : '<span class="text-secondary">нет коробов в файле</span>'}</td></tr>`).join('') +
-        `</tbody></table>`;
-      if ((m.unmatched || []).length)
-        inner += `<div class="small text-secondary mb-1">Остальные короба ${m.wave ? 'волны ' + esc(String(m.wave)) + ' ' : ''}поедут другими заявками (их кластеров нет в этой): ${esc(m.unmatched.join(', '))}</div>`;
-      const allOk = (m.clusters || []).length && (m.clusters || []).every(c => c.ok || !c.boxes);
-      inner += `<button class="btn btn-sm ${allOk ? 'btn-info' : 'btn-outline-warning'}" onclick="slotsBoxApply(${o.order_id})">
-        Залить короба в Ozon${allOk ? '' : ' (есть расхождения)'}</button>`;
-    }
+function boxLabels(ids) {
+  // скачивание обычной ссылкой: браузер сам покажет прогресс
+  const q = ids === 'all' ? 'all=1' : 'supply_ids=' + ids.join(',');
+  const a = document.createElement('a');
+  a.href = '/api/tools/supply/labels?' + q;
+  document.body.appendChild(a); a.click(); a.remove();
+  const el = document.getElementById('lblHint');
+  if (el) el.textContent = 'Готовлю этикетки — Ozon собирает каждую поставку пару секунд, архив скачается сам.';
+}
+
+function _boxUploadHtml() {
+  if (!_boxUp) return '';
+  if (_boxUp.loading) return `<div class="small text-secondary mt-2"><span class="spinner-border spinner-border-sm"></span> сверяю ${_boxUp.n} табл. с заявками Ozon (до минуты)…</div>`;
+  if (_boxUp.error) return `<div class="small text-danger mt-2">Ошибка: ${esc(_boxUp.error)}</div>`;
+  const rows = _boxUp.results || [];
+  let h = `<div class="table-responsive mt-2"><table class="table table-sm align-middle mb-1" style="font-size:.82rem"><thead><tr>
+    <th></th><th>Файл</th><th>Кластер в файле</th><th>Поставка</th><th>Коробов</th><th>Шт</th><th>Статус</th></tr></thead><tbody>` +
+    rows.map(x => {
+      const [cls, txt] = _BOX_ST[x.status] || ['bg-secondary', x.status];
+      const can = ['ok', 'replace', 'diff'].includes(x.status);
+      const det = x.status === 'diff'
+        ? (x.diffs || []).map(d => `${d.offer_id}: файл ${d.in_file} / заявка ${d.in_order}`).concat((x.unknown || []).map(u => `${u}: нет в заявке`)).join('; ')
+        : (x.note || '');
+      return `<tr>
+        <td>${can ? `<input type="checkbox" ${_boxSel.has(x.supply_id) ? 'checked' : ''} onchange="boxToggle(_boxSel, ${x.supply_id}, this.checked)">` : ''}</td>
+        <td class="small">${esc(x.file || '')}</td><td>${esc(x.file_cluster || '')}</td>
+        <td>${x.supply_id ? `<b>${esc(x.date || '')}</b> ${esc(x.cluster || '')}<div class="small text-secondary">${x.supply_id}</div>` : '—'}</td>
+        <td>${x.boxes ?? ''}</td><td>${x.qty ?? ''}</td>
+        <td><span class="badge ${cls}">${esc(txt)}</span>${det ? `<div class="small text-secondary text-wrap" style="max-width:420px">${esc(det)}</div>` : ''}
+          ${(x.warnings || []).length ? `<div class="small text-warning text-wrap">${esc(x.warnings.join('; '))}</div>` : ''}</td></tr>`;
+    }).join('') + `</tbody></table></div>`;
+  h += `<div class="d-flex align-items-center gap-2"><button class="btn btn-sm btn-info" ${_boxSel.size && !(_boxApply && _boxApply.loading) ? '' : 'disabled'} onclick="boxApply()">Залить отмеченные в Ozon (${_boxSel.size})</button></div>`;
+  if (_boxApply) {
+    if (_boxApply.loading) h += ` <span class="small text-secondary ms-2"><span class="spinner-border spinner-border-sm"></span> заливаю…</span>`;
+    else if (_boxApply.error) h += ` <span class="small text-danger ms-2">${esc(_boxApply.error)}</span>`;
+    else h += `<div class="small mt-2">` + (_boxApply.results || []).map(r =>
+      `<span class="badge ${r.status === 'SUCCESS' && !(r.rules_failed || []).length ? 'bg-success' : 'bg-danger'} me-1 mb-1">${r.supply_id}: ${
+        r.status === 'SUCCESS' ? r.boxes + ' кор.' + ((r.rules_failed || []).length ? ' · Ozon: не выполнено ' + esc(r.rules_failed.join(', ')) : ' · все правила Ozon выполнены') : esc(r.note || r.status)}</span>`).join('') + `</div>`;
   }
-  if (a) {
-    if (a.loading) inner += '<div class="small text-secondary mt-1"><span class="spinner-border spinner-border-sm"></span> заливаю короба (до минуты на кластер)…</div>';
-    else if (a.error) inner += `<div class="small text-danger mt-1">Заливка: ${esc(a.error)}</div>`;
-    else inner += `<div class="small mt-1">` + (a.results || []).map(r =>
-      `<span class="badge ${r.status === 'SUCCESS' ? 'bg-success' : r.status === 'SKIP' ? 'bg-secondary' : 'bg-danger'} me-1 mb-1">
-        ${esc(r.cluster)}: ${r.status === 'SUCCESS' ? (r.boxes + ' кор.') : esc(r.note || r.status)}</span>`).join('') +
-      `</div>`;
-  }
-  return `<tr><td colspan="7" class="bg-transparent"><div class="p-2 border-start border-info ms-2">${inner}</div></td></tr>`;
+  return h;
 }
 
 function renderSlots() {
   const wrap = document.getElementById('toolsOzWrap');
   if (!wrap || !_slotsData) return;
-  const _slotWaveSel = _slotWave();
   const watches = (_slotsData.watch && _slotsData.watch.watches) || [];
+  const L = _slotsData.list || {};
+  const sup = L.supplies || [];
+  const ST = { DATA_FILLING: 'заполнение', READY_TO_SUPPLY: 'готова к отгрузке',
+               ACCEPTED_AT_SUPPLY_WAREHOUSE: 'принята на точке', IN_TRANSIT: 'в пути',
+               ACCEPTANCE_AT_STORAGE_WAREHOUSE: 'приёмка на складе' };
+  const withBoxes = sup.filter(s => s.boxes > 0);
   let html = `<div class="card bg-card p-3 mb-3">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <h6 class="mb-0">Короба: таблицы на отгрузку → Ozon</h6>
+      <input type="file" accept=".xlsx" multiple class="form-control form-control-sm" style="width:300px" onchange="boxUpload(this)">
+      <span class="small text-secondary">можно выбрать сразу несколько «Таблица на отгрузку (N).xlsx»</span>
+    </div>
+    <div class="small text-secondary mt-1">Каждая таблица (лист «отгрузка OZON») сама находит свою поставку по кластеру и составу. Сначала сверка, заливка — только по кнопке.</div>
+    ${_boxUploadHtml()}
+  </div>`;
+
+  html += `<div class="card bg-card mb-3"><div class="card-body p-0">
+    <div class="d-flex align-items-center gap-2 flex-wrap p-2">
+      <h6 class="mb-0 ms-1">Поставки Ozon</h6>
+      <button class="btn btn-sm btn-info" ${_lblSel.size ? '' : 'disabled'} onclick="boxLabels([..._lblSel])">Этикетки отмеченных (${_lblSel.size})</button>
+      <button class="btn btn-sm btn-outline-info" ${withBoxes.some(s => ['DATA_FILLING', 'READY_TO_SUPPLY'].includes(s.state)) ? '' : 'disabled'} onclick="boxLabels('all')">Все этикетки архивом</button>
+      <button class="btn btn-sm btn-outline-secondary" onclick="loadSlots(true)">Обновить</button>
+      <span id="lblHint" class="small text-secondary"></span>
+    </div>`;
+  if (L.error) html += `<div class="alert alert-warning m-2">Поставки не загрузились: ${esc(L.error)}</div>`;
+  else html += `<div class="table-responsive"><table class="table table-sm align-middle mb-0 text-nowrap" style="font-size:.85rem"><thead><tr>
+      <th><input type="checkbox" title="все с коробами" ${withBoxes.length && withBoxes.every(s => _lblSel.has(s.supply_id)) ? 'checked' : ''}
+        onchange="withBoxesToggle(this.checked)"></th>
+      <th>Слот</th><th>Кластер</th><th>Поставка</th><th>Статус</th><th>Шт</th><th>Коробов</th><th>Этикетки</th></tr></thead><tbody>` +
+      (sup.length ? sup.map(s => {
+        const ts = s.timeslot && s.timeslot.from
+          ? (iso => `${iso.slice(8, 10)}.${iso.slice(5, 7)} ${iso.slice(11, 16)}`)(new Date(Date.parse(s.timeslot.from) + 3 * 3600e3).toISOString()) : '';
+        return `<tr>
+          <td>${s.boxes ? `<input type="checkbox" ${_lblSel.has(s.supply_id) ? 'checked' : ''} onchange="boxToggle(_lblSel, ${s.supply_id}, this.checked)">` : ''}</td>
+          <td>${ts ? `<b>${esc(ts)}</b>` : `<button class="btn btn-sm btn-outline-info py-0" onclick="slotsWatch({order_id:${s.order_id}})">Охота за слотом</button>`}</td>
+          <td>${esc(s.cluster || '')}</td>
+          <td>${s.supply_id}<div class="small text-secondary">${esc(s.dropoff || '')}</div></td>
+          <td>${esc(ST[s.state] || s.state || '')}</td>
+          <td>${s.units ?? ''}</td>
+          <td>${s.boxes ? s.boxes + (s.numbered ? '' : ' <span class="small text-warning" title="номера коробов неизвестны: загрузите таблицу — на этикетках будет «Короб N»">без №</span>') : '<span class="text-secondary">—</span>'}</td>
+          <td>${s.boxes ? `<a href="#" onclick="boxLabels([${s.supply_id}]);return false">PDF</a>` : ''}</td></tr>`;
+      }).join('') : '<tr><td colspan="8" class="text-secondary p-3">Поставок нет</td></tr>') +
+      `</tbody></table></div>`;
+  html += `</div></div>`;
+
+  html += `<div class="card bg-card p-3 mb-3">
     <div class="d-flex align-items-center gap-2 flex-wrap">
       <h6 class="mb-0">Охота за слотами</h6>
       <input id="slotDraftId" type="number" class="form-control form-control-sm" style="width:170px" placeholder="№ черновика из ЛК">
       <button class="btn btn-sm btn-outline-info" onclick="slotsWatchDraft()">Добавить охоту</button>
-      <span class="small text-secondary">параллельно до 6 целей; охоту по заявке — кнопкой в списке ниже</span>
+      <span class="small text-secondary">параллельно до 6 целей; охоту по заявке — кнопкой в таблице поставок</span>
     </div>
     ${watches.length ? `<div class="mt-2">` + watches.map(w =>
       `<span class="badge bg-success me-2 mb-1">${w.mode === 'order' ? 'заявка' : 'черновик'} ${w.draft_id || w.order_id}
         · слотов замечено: ${(w.seen || []).length}
         <a href="#" class="text-white ms-1" onclick="slotsWatch({off:'${w.draft_id || w.order_id}'});return false" title="снять">✕</a></span>`).join('') + `</div>` : ''}
-    <div class="small text-secondary mt-2">Проверка каждые 7 минут круглосуточно; новые слоты — сообщением в Telegram, бронируешь в ЛК.
-    Совет: единый слот — это пересечение свободных дат всех кластеров заявки; дроби заявку на группы с одинаковым «временем в пути», так слоты находятся в разы быстрее.</div>
-  </div>
-  <div class="card bg-card p-3 mb-3">
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-      <h6 class="mb-0">Короба из файла производства</h6>
-      <input type="file" id="slotBoxFile" accept=".xlsx" class="form-control form-control-sm" style="width:250px"
-        onchange="slotsBoxUpload(this)">
-      ${_slotsHasWaves() ? (() => {
-        const keys = _slotsBoxes
-          ? Object.keys(_slotsBoxes.waves || {}).filter(k => k !== '?')
-              .sort((a, b) => String(a).localeCompare(String(b), 'ru', { numeric: true }))
-          : ['1', '2', '3', '4', '5', '6'];
-        const dates = (_slotsBoxes && _slotsBoxes.wave_dates) || {};
-        return `<label class="small text-secondary mb-0">Волна:</label>
-      <select id="slotWave" class="form-select form-select-sm" style="width:110px">
-        ${keys.map(w => `<option value="${w}" ${String(w) === _slotWaveSel ? 'selected' : ''}>${w}${dates[w] ? ' · ' + dates[w] : ''}</option>`).join('')}
-      </select>`;
-      })() : (_slotsBoxes ? '<span class="small text-secondary">волн в файле нет — заливаются все короба</span>' : '')}
-    </div>
-    <div id="slotBoxInfo" class="small mt-2">${_slotsBoxes ? `Файл разобран: <b>${_slotsBoxes.boxes} коробов</b>,
-      ${_slotsBoxes.qty} шт${_slotsHasWaves() ? ` · волны: ${esc(Object.entries(_slotsBoxes.waves || {}).map(([w, n]) => `${w} — ${n} кор.${(_slotsBoxes.wave_dates || {})[w] ? ' (' + _slotsBoxes.wave_dates[w] + ')' : ''}`).join(', '))}` : ''}
-      ${(_slotsBoxes.conflicts || []).length ? `<span class="text-danger d-block">Конфликты: ${esc(_slotsBoxes.conflicts.join('; '))}</span>` : ''}`
-      : '<span class="text-secondary">Загрузи файл с листом «отгрузка OZON» (короб → кластер) — короба сами разложатся по кластерам заявки. Дальше «Сверка» и «Залить короба» у нужной заявки, этикетки скачаются архивом по кластерам.</span>'}</div>
+    <div class="small text-secondary mt-2">Проверка каждые 7 минут круглосуточно; новые слоты — сообщением в Telegram, бронируешь в ЛК.</div>
   </div>`;
-
-  const od = _slotsData.orders || {};
-  if (od.error) {
-    html += `<div class="alert alert-warning">Заявки не загрузились: ${esc(od.error)}</div>`;
-  } else {
-    const orders = od.orders || [];
-    html += `<div class="card bg-card"><div class="card-body p-0"><div class="table-responsive">
-      <table class="table table-sm align-middle mb-0 text-nowrap" style="font-size:.85rem"><thead><tr>
-      <th>Заявка</th><th>Статус</th><th>Точка отгрузки</th><th>Создана</th><th>Слот</th><th>Короба</th><th></th></tr></thead><tbody>` +
-      (orders.length ? orders.map(o => {
-        const st = { DATA_FILLING: 'черновик / заполнение', READY_TO_SUPPLY: 'готова к отгрузке',
-                     ACCEPTED_AT_SUPPLY_WAREHOUSE: 'принята на точке', IN_TRANSIT: 'в пути',
-                     ACCEPTANCE_AT_STORAGE_WAREHOUSE: 'приёмка на складе' }[o.state] || o.state;
-        const ts = o.timeslot && o.timeslot.from
-          ? new Date(Date.parse(o.timeslot.from) + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' МСК'
-          : '—';
-        return `<tr><td><b>${esc(String(o.number || o.order_id))}</b></td>
-          <td>${esc(st)}</td><td>${esc(o.dropoff || '—')}</td>
-          <td class="text-secondary small">${esc(o.created || '')}</td><td>${ts}</td>
-          <td>${_slotsBoxes ? `<button class="btn btn-sm btn-outline-info py-0 me-1" onclick="slotsBoxMatch(${o.order_id})">Сверка</button>` : ''}
-            <a class="btn btn-sm btn-outline-secondary py-0" href="/api/tools/supply/labels?order_id=${o.order_id}"
-              title="ZIP: PDF-этикетки грузомест по кластерам">Этикетки ZIP</a></td>
-          <td>${ts === '—' ? `<button class="btn btn-sm btn-outline-info py-0" onclick="slotsWatch({order_id:${o.order_id}})">Охота</button>` : ''}</td></tr>` +
-          _slotsBoxRow(o);
-      }).join('') : '<tr><td colspan="7" class="text-secondary p-3">Заявок нет</td></tr>') +
-      `</tbody></table></div></div></div>`;
-  }
   wrap.innerHTML = html;
+}
+
+function withBoxesToggle(on) {
+  ((_slotsData && _slotsData.list && _slotsData.list.supplies) || []).forEach(s => {
+    if (s.boxes) on ? _lblSel.add(s.supply_id) : _lblSel.delete(s.supply_id);
+  });
+  renderSlots();
 }
 
 // ── Конкуренты: суточные срезы выдачи WB ─────────────────────────────────────// ── Конкуренты: суточные срезы выдачи WB ─────────────────────────────────────
@@ -4641,7 +4645,7 @@ const _OZ_HINTS = {
   ads: 'Реклама Ozon (Performance): расход, ДРР, ROAS, заказы и куда утекают деньги по каждой кампании',
   phrases: 'По каким поисковым запросам показываются и кликают ваши товары в рекламе Ozon',
   ozpromo: 'Для продвиженца: продажи и реклама по каждому товару с динамикой к прошлому периоду, ДРР, ROAS, цены, акции и маржа (в т.ч. по цене акции)',
-  slots: 'Охота за таймслотами поставки: сервер проверяет слоты каждые 7 минут и пишет в Telegram, как только появятся',
+  slots: 'Поставки Ozon: короба из таблиц на отгрузку → Ozon, этикетки коробов PDF/архивом, охота за таймслотами',
 };
 function setOzTool(t) {
   if (_ozTool === t) return;
