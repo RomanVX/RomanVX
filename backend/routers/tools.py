@@ -4084,6 +4084,8 @@ async def get_rnp(request: Request, period: int = Query(default=14), mp: str = Q
     """РНП: метрики по дням (см. rnp.py). group = sku | brand; итог кабинета — total.
     period, а не days: fetchJSON сам дописывает глобальный days из шапки."""
     import rnp
+    if not rnp.enabled():
+        return {"error": "РНП не включён для этого кабинета", "items": []}
     try:
         data = await rnp.build(period, mp, max(0.0, min(tax, 0.5)))
     except Exception as e:

@@ -391,8 +391,10 @@ async def lifespan(app: FastAPI):
     task2 = asyncio.create_task(_warm_finance())
     task3 = asyncio.create_task(_keep_awake())
     asyncio.create_task(_funnel_daily())
-    import stock_history as _stock_hist
-    asyncio.create_task(_stock_hist.loop())   # снимок остатков по дням (РНП)
+    import rnp as _rnp
+    if _rnp.enabled():
+        import stock_history as _stock_hist
+        asyncio.create_task(_stock_hist.loop())   # снимок остатков по дням (РНП)
     from routers import agents as _agents_mod
     if _agents_mod.enabled():
         asyncio.create_task(_agents_mod.loop())     # недели WB для расчётов с агентами
@@ -693,7 +695,8 @@ def get_cabinet():
            "feedback_write": __import__("routers.feedback", fromlist=["write_allowed"]).write_allowed(),
            "demo_client": _cfg_demo(),
            "plan_only": __import__("config").PLAN_ONLY,
-           "truestats": __import__("truestats").enabled()}
+           "truestats": __import__("truestats").enabled(),
+           "rnp": __import__("rnp").enabled()}
     import catalog_auto
     if catalog_auto.enabled():
         out["group_order"] = catalog_auto.group_order()

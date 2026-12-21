@@ -1649,7 +1649,8 @@ async def _build_adv_nm_bg(months: int) -> None:
             begin = f"{mk}-01"
             last_day = (datetime(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)).date()
             end = min(last_day, today).strftime("%Y-%m-%d")
-            daily: dict = {}
+            import rnp as _rnp
+            daily: dict | None = {} if _rnp.enabled() else None
             per_nm = await advert_client.get_fullstats_nm(ids, begin, end, daily)
             if daily:
                 try:

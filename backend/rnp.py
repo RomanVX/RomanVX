@@ -24,6 +24,16 @@ import db
 
 _log = logging.getLogger("rnp")
 
+
+def enabled() -> bool:
+    """РНП включён по кабинетам: по умолчанию ТЛ и Аврора, иначе env RNP=1|0."""
+    import os
+    import config
+    v = (os.getenv("RNP") or "").strip()
+    if v:
+        return v == "1"
+    return config.CABINET in ("tl", "avr")
+
 BASE = 14                 # дней истории до периода — база для подсветки аномалий
 _cache: dict = {}         # key → (ts, data)
 _TTL = 20 * 60

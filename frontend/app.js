@@ -164,6 +164,12 @@ function applyMarketplaces() {
       if ((el.getAttribute('onclick') || '').includes("goNavTool('toolsoz'")) hide(el);
     });
   }
+  if (_cab.rnp) {
+    // РНП включён (ТЛ, Аврора): первым пунктом «Аналитики», заголовок ведёт в РНП
+    const nr = document.getElementById('navRnp'); if (nr) nr.hidden = false;
+    const at = document.querySelector('#navAnalytics .mp-menu-title');
+    if (at) at.setAttribute('onclick', "goNav('rnp','navAnalytics')");
+  }
   if (_cab.truestats) {
     // TrueStats подключён: «Где теряем деньги» — первым пунктом «Аналитики»
     ['navLosses', 'toolLosses'].forEach(id => { const el = document.getElementById(id); if (el) { el.hidden = false; el.style.display = ''; } });
