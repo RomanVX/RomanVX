@@ -19,6 +19,7 @@
 Без MULTI_CABINETS запускается обычный одиночный дашборд.
 """
 import asyncio
+import http.cookiejar
 import os
 import re
 import subprocess
@@ -142,6 +143,26 @@ async def _plain(send, status: int, body: bytes, headers=None):
     await send({"type": "http.response.body", "body": body})
 
 
+class _NoCookies(http.cookiejar.CookiePolicy):
+    netscape, rfc2965, hide_cookie2 = True, False, False
+
+    def set_ok(self, cookie, request):
+        return False
+
+    def return_ok(self, cookie, request):
+        return False
+
+    def domain_return_ok(self, domain, request):
+        return False
+
+    def path_return_ok(self, path, request):
+        return False
+
+
+def _no_cookie_jar():
+    return http.cookiejar.CookieJar(policy=_NoCookies())
+
+
 async def app(scope, receive, send):
     global _client
     if scope["type"] == "lifespan":
@@ -149,7 +170,10 @@ async def app(scope, receive, send):
             msg = await receive()
             if msg["type"] == "lifespan.startup":
                 import httpx
-                _client = httpx.AsyncClient(timeout=httpx.Timeout(300, connect=10), follow_redirects=False)
+                # без хранения cookie: иначе Set-Cookie одного пользователя (вход) попадает в общий
+                # cookie-jar клиента и подставляется во все чужие запросы без своей сессии
+                _client = httpx.AsyncClient(timeout=httpx.Timeout(300, connect=10), follow_redirects=False,
+                                            cookies=_no_cookie_jar())
                 asyncio.get_event_loop().create_task(_supervise())
                 await send({"type": "lifespan.startup.complete"})
             elif msg["type"] == "lifespan.shutdown":
