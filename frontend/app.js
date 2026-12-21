@@ -4676,7 +4676,7 @@ function renderSlots() {
           <td>${esc(ST[s.state] || s.state || '')}</td>
           <td>${s.units ?? ''}</td>
           <td>${s.boxes ? s.boxes + (s.numbered ? '' : ' <span class="small text-warning" title="номера коробов неизвестны: загрузите таблицу — на этикетках будет «Короб N»">без №</span>') : '<span class="text-secondary">—</span>'}</td>
-          <td>${s.boxes ? `<a href="#" onclick="boxLabels([${s.supply_id}]);return false">PDF</a>` : ''}</td></tr>`;
+          <td>${s.boxes ? `<a href="#" onclick="boxLabels([${s.supply_id}]);return false" title="архив: каждый короб — отдельный PDF">скачать</a>` : ''}</td></tr>`;
       }).join('') : '<tr><td colspan="8" class="text-secondary p-3">Поставок нет</td></tr>') +
       `</tbody></table></div>`;
   html += `</div></div>`;

@@ -471,10 +471,25 @@ def short_cluster(name: str) -> str:
     return s.split(",")[0].strip()
 
 
-async def labels(supply_ids: list[int]) -> list[tuple[str, bytes | str]]:
-    """[(имя файла, PDF или текст ошибки)] по поставкам."""
+def split_pages(pdf: bytes) -> list[bytes]:
+    """PDF → по одному PDF на страницу (страница = короб)."""
+    import pymupdf
+    src = pymupdf.open(stream=pdf, filetype="pdf")
+    out = []
+    for i in range(src.page_count):
+        one = pymupdf.open()
+        one.insert_pdf(src, from_page=i, to_page=i)
+        out.append(one.tobytes(garbage=3, deflate=True))
+        one.close()
+    src.close()
+    return out
+
+
+async def labels(supply_ids: list[int]) -> list[tuple[str, list | str]]:
+    """[(папка «23.12 Москва 314 шт», [(«Короб 1_Москва 23.12.pdf», PDF), …]
+    или текст ошибки)] по поставкам. Страницы уже по порядку № коробов."""
     import snapshot as _snap
-    meta = {str(s["supply_id"]): s for s in await supplies(with_units=False)}
+    meta = {str(s["supply_id"]): s for s in await supplies()}
     nums = await asyncio.to_thread(_snap.load, "supply_box_numbers", None) or {}
     # по 3 поставки параллельно (последовательно 14 поставок — больше минуты,
     # прокси успевает оборвать запрос); старты разнесены — лимит Ozon «в секунду»
@@ -482,15 +497,19 @@ async def labels(supply_ids: list[int]) -> list[tuple[str, bytes | str]]:
 
     async def one(k, sid):
         m = meta.get(str(sid)) or {}
-        cap = f"{short_cluster(m.get('cluster', ''))} {m.get('date', '')}".strip()
-        base = f"{m.get('date', '')} {m.get('cluster', '')} — {sid}".strip()
+        region, date = short_cluster(m.get("cluster", "")), m.get("date", "")
+        cap = f"{region} {date}".strip()
+        units = m.get("units")
+        folder = " ".join(x for x in (date, region, f"{units} шт" if units else "") if x) or str(sid)
         async with sem:
             await asyncio.sleep(0.7 * (k % 3))
             try:
                 raw = await label_pdf(sid)
                 known = nums.get(str(sid)) or {}
                 pdf = await asyncio.to_thread(stamp, raw, known, cap)
-                return (f"{base} — {m.get('boxes', '')} кор.pdf", pdf)
+                pages = await asyncio.to_thread(split_pages, pdf)
+                return (folder, [(f"Короб {i}_{region} {date}".strip() + ".pdf", pg)
+                                 for i, pg in enumerate(pages, 1)])
             except Exception as e:
-                return (f"{base}_ОШИБКА.txt", str(e)[:500])
+                return (folder, f"Поставка {sid}: {str(e)[:500]}")
     return list(await asyncio.gather(*(one(k, sid) for k, sid in enumerate(supply_ids))))

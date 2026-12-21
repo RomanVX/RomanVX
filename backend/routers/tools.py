@@ -5365,23 +5365,32 @@ async def supply_labels(request: Request, supply_ids: str = "", all: int = 0):
             states=ozon_boxes.OPEN_STATES, with_units=False) if s["boxes"]]
     if not ids:
         raise HTTPException(400, "Нет поставок с коробами")
-    files = await ozon_boxes.labels(ids[:40])
+    sups = await ozon_boxes.labels(ids[:40])
 
     def disp(name, ascii_name):
         return {"Content-Disposition": f"attachment; filename={ascii_name}; "
                                        f"filename*=UTF-8''{quote(name)}"}
-    if len(files) == 1 and isinstance(files[0][1], bytes):
-        return Response(files[0][1], media_type="application/pdf",
-                        headers=disp(files[0][0], f"labels_{ids[0]}.pdf"))
     import io as _io
     import zipfile as _zf
     buf = _io.BytesIO()
+    # одна поставка: архив «23.12 Москва 314 шт.zip», внутри «Короб N_Москва 23.12.pdf»;
+    # несколько: внутри папки по поставкам
+    single = len(sups) == 1
     with _zf.ZipFile(buf, "w", _zf.ZIP_DEFLATED) as zf:
-        for name, data in files:
-            zf.writestr(name, data)
-    stamp = (datetime.utcnow() + timedelta(hours=3)).strftime("%d.%m %H-%M")   # МСК
+        for folder, files in sups:
+            pre = "" if single else folder + "/"
+            if isinstance(files, str):
+                zf.writestr(pre + "ОШИБКА.txt", files)
+                continue
+            for name, data in files:
+                zf.writestr(pre + name, data)
+    if single:
+        zname = sups[0][0] + ".zip"
+    else:
+        stamp = (datetime.utcnow() + timedelta(hours=3)).strftime("%d.%m %H-%M")   # МСК
+        zname = f"Этикетки коробов Ozon {stamp}.zip"
     return Response(buf.getvalue(), media_type="application/zip",
-                    headers=disp(f"Этикетки коробов Ozon {stamp}.zip", "ozon_labels.zip"))
+                    headers=disp(zname, "ozon_labels.zip"))
 
 
 def _watch_list_load():
