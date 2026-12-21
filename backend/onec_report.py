@@ -171,28 +171,31 @@ async def fetch_ads(pfrom: str, pto: str) -> dict:
 
 
 def _ads_match(ads: dict, pfrom: str, targets: list) -> tuple[dict, dict]:
-    """Подбор окна списаний, сумма которого равна строке «Удержание» отчёта.
-    → ({advertId: сумма}, описание окна)."""
-    recs = ads.get("records") or []
+    """Реклама недели = УПД ВБ Продвижение, сумма которого равна строке «Удержание» отчёта
+    (списания с баланса, сгруппированные по номеру УПД; период УПД — неделя по 16:54 воскресенья).
+    → ({advertId: сумма}, описание УПД)."""
+    import itertools
+    recs = [r for r in ads.get("records") or [] if r.get("n")]
     if not recs:
         return {}, {}
-    p0 = date.fromisoformat(pfrom)
-    types = sorted({r["p"] for r in recs})
-    tsets = [[t for t in types if "баланс" in t.lower()], [t for t in types if "баланс" in t.lower() or "сч" in t.lower()],
-             [t for t in types if "бонус" not in t.lower() and "кэшб" not in t.lower()]]
-    for ts in tsets:
-        if not ts:
-            continue
-        for shift in [0, -7, 7, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6, -14]:
-            a, b = p0 + timedelta(days=shift), p0 + timedelta(days=shift + 6)
-            sel = [r for r in recs if r["p"] in ts and a.isoformat() <= r["t"][:10] <= b.isoformat()]
-            tot = round(sum(r["s"] for r in sel), 2)
+    upd: dict = {}
+    for r in recs:
+        u = upd.setdefault(r["n"], {"sum": 0.0, "t0": "9", "t1": "0"})
+        u["sum"] += r["s"]
+        u["t0"] = min(u["t0"], r["t"])
+        u["t1"] = max(u["t1"], r["t"])
+    nums = sorted(upd, key=lambda n: upd[n]["t0"])
+    for k in (1, 2, 3):
+        for combo in itertools.combinations(nums, k):
+            tot = round(sum(upd[n]["sum"] for n in combo), 2)
             for t in targets:
-                if tot and abs(tot - t) < 1.0:
+                if abs(tot - t) < 1.0:
                     by: dict = {}
-                    for r in sel:
-                        by[str(r["a"])] = by.get(str(r["a"]), 0.0) + r["s"]
-                    return by, {"from": a.isoformat(), "to": b.isoformat(), "types": ts, "sum": tot}
+                    for r in recs:
+                        if r["n"] in combo:
+                            by[str(r["a"])] = by.get(str(r["a"]), 0.0) + r["s"]
+                    return by, {"upd": list(combo), "from": min(upd[n]["t0"] for n in combo)[:16],
+                                "to": max(upd[n]["t1"] for n in combo)[:16], "sum": tot}
     return {}, {}
 
 

@@ -260,7 +260,7 @@ function _onecDetail(r, w) {
       <tbody>${cols}</tbody></table>
     ${ded ? `<div class="pl-h oc-dh">Удержания в отчёте WB <span>реклама WB Продвижение делится по кампаниям; WB Медиа и прочие удержания — укажите юрлицо</span></div>
       <table class="oc-t oc-ded"><tbody>${ded}</tbody></table>` : ''}
-    ${(r.ads_window || {}).sum ? `<div class="oc-foot">Реклама WB Продвижение: списания по кампаниям ${_ocD(r.ads_window.from)}–${_ocD(r.ads_window.to)} (${esc(r.ads_window.types.join(', '))}) — ${_ocM(r.ads_window.sum)} ₽, совпадает со строкой удержания отчёта.</div>` : ''}
+    ${(r.ads_window || {}).sum ? `<div class="oc-foot">Реклама WB Продвижение: УПД №${esc((r.ads_window.upd || []).join(', №'))} (списания ${esc(r.ads_window.from.replace('T', ' '))} — ${esc(r.ads_window.to.replace('T', ' '))}) — ${_ocM(r.ads_window.sum)} ₽, совпадает со строкой удержания отчёта; разнесено по кампаниям.</div>` : ''}
     <div class="oc-foot">Отчёт WB загружен ${esc((r.loaded_at || '').replace('T', ' ').slice(0, 16))} UTC ·
       <a href="#" onclick="onecLoad('${w.pfrom}','${w.pto}');return false">Обновить из WB</a></div>`;
 }
