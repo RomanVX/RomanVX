@@ -283,6 +283,15 @@ def _entities():
     return ents, ent_of
 
 
+def _ads_days(ads: dict) -> dict:
+    """Списания по дням и видам оплаты — для проверки, какие из них вошли в отчёт."""
+    out: dict = {}
+    for r in ads.get("records") or []:
+        d = out.setdefault(r["t"][:10], {})
+        d[r["p"]] = round(d.get(r["p"], 0.0) + r["s"], 2)
+    return dict(sorted(out.items()))
+
+
 def promo_ded_raw(ded_list: list) -> float:
     return sum(d["amount"] for d in ded_list if d["kind"] == "promo")
 
@@ -383,7 +392,7 @@ def compute(pfrom: str, pto: str) -> dict:
     return {"pfrom": pfrom, "pto": pto, "loaded_at": loaded_at, "reports": main_ids,
             "rebill": round(data.get("rebill", 0.0), 2), "cols": cols, "deductions": ded_list,
             "promo_total": round(promo_total, 2), "promo_ded": round(promo_ded, 2),
-            "mixed": mixed, "unmapped": unmapped, "ads_window": window,
+            "mixed": mixed, "unmapped": unmapped, "ads_window": window, "ads_days": _ads_days(ads),
             "ads_error": ads.get("error", ""), "entities": [{"key": k, "name": ents[k][0]} for k in keys]}
 
 
