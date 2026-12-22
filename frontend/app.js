@@ -232,7 +232,7 @@ function applyNewMenu() {
   });
   // новые пункты, которых не было в старом меню
   const extra = [
-    ['nsPulse', "goNav('pulse','nsPulse')", '<b>Пульс: что горит сегодня</b>'],
+    ['nsPulse', "goNav('pulse','nsPulse')", '<b>Пульс: главное сегодня</b>'],
     ['nsReports', "goNav('reports','nsReports')", '<b>Отчёт клиенту — скачать</b>'],
   ];
   for (const [sid, oc, html] of extra) {

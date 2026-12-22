@@ -4150,7 +4150,7 @@ async def get_rnp(request: Request, period: int = Query(default=14), mp: str = Q
 
 @router.get("/pulse")
 async def get_pulse(request: Request, mp: str = Query(default="all"), tax: float = Query(default=0.0)):
-    """Пульс: 8 цифр недели, вердикт, «Что горит» (см. pulse.py)."""
+    """Пульс: 8 цифр недели, вердикт, «Требует внимания» (см. pulse.py)."""
     import rnp, pulse
     if not rnp.enabled():
         return {"error": "Пульс не включён для этого кабинета"}
@@ -4165,7 +4165,7 @@ async def get_pulse(request: Request, mp: str = Query(default="all"), tax: float
 
 @router.get("/report/week")
 async def report_week(request: Request, mp: str = Query(default="all"), tax: float = Query(default=0.0)):
-    """Отчёт клиенту за неделю (Excel): итоги, что горит, артикулы."""
+    """Отчёт клиенту за неделю (Excel): итоги, что требует внимания, артикулы."""
     import io
     import openpyxl
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -4239,7 +4239,7 @@ async def report_week(request: Request, mp: str = Query(default="all"), tax: flo
         for j, w in enumerate((30, 10, 14, 16, 11, 14, 10, 8, 10, 14), 1):
             wsp.column_dimensions[get_column_letter(j)].width = w
 
-    ws2 = wb.create_sheet("Что горит")
+    ws2 = wb.create_sheet("Требует внимания")
     pcols = ["Принципал"] if has_pr else []
     head(ws2, 1, ["Артикул", "Бренд"] + pcols + ["Сигнал", "Что видим", "Что делаем", "₽ под угрозой за неделю"])
     for i, a in enumerate(p["alerts"], 2):

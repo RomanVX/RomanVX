@@ -1,5 +1,5 @@
 // ═══ Пульс и Отчёты (Дашборд 2.0) ════════════════════════════════════════════
-// Пульс: 8 цифр недели к прошлой, вердикт, «Что горит» по ₽ под угрозой,
+// Пульс: 8 цифр недели к прошлой, вердикт, «Требует внимания» по ₽ под угрозой,
 // график заказов 28 дней, кто вырос/упал. Бэкенд: /api/tools/pulse → pulse.py.
 // Отчёты: Excel за неделю для клиента — /api/tools/report/week.
 
@@ -91,7 +91,7 @@ function renderPulse() {
       ${a.nm ? `<img src="${wbPhotoUrl(a.nm)}" loading="lazy" onerror="this.remove()">` : ''}
       <div class="pl-at"><b>${esc(a.title)}</b> · ${esc(a.sku)}${a.principal && !PULSE.principal ? `<span class="pl-pr">${esc(a.principal)}</span>` : ''}<div>${esc(a.text)}</div><div class="pl-act"><i class="bi bi-arrow-return-right"></i> ${esc(a.act)}</div></div>
       <div class="pl-dmg">${_rnpFmt(a.dmg, 'rub')} ₽<span>под угрозой</span></div></div>`;
-  }).join('') : '<div class="pl-ok"><i class="bi bi-check2-circle"></i> Ничего не горит — все артикулы в своей норме</div>';
+  }).join('') : '<div class="pl-ok"><i class="bi bi-check2-circle"></i> Всё спокойно — все артикулы в своей норме</div>';
   const more = d.alerts.length > 8 ? `<button class="rnp-more" onclick="PULSE.showAll=!PULSE.showAll;renderPulse()">${PULSE.showAll ? 'Свернуть' : 'Показать все · ' + d.alerts_total}</button>` : '';
   const mv = (rows, up) => rows.map(r => `<div class="pl-mv" onclick="pulseOpenRnp('${esc(r.sku).replace(/'/g, "\\'")}')">
     <span>${esc(r.sku)}</span><b class="${up ? 'g' : 'b'}">${r.delta > 0 ? '+' : '−'}${_rnpFmt(Math.abs(r.delta), 'rub')} ₽</b></div>`).join('') || '<div class="pl-prev">—</div>';
@@ -102,7 +102,7 @@ function renderPulse() {
     <div class="pl-grid">${tiles}</div>
     ${_pulseSplit(d)}
     <div class="pl-cols">
-      <div class="pl-card"><div class="pl-h">Что горит <span>${d.alerts_total ? `${d.alerts_total} сигналов · ${_rnpFmt(d.dmg_total, 'rub')} ₽ под угрозой за неделю` : ''}</span></div>${alerts}${more}</div>
+      <div class="pl-card"><div class="pl-h">Требует внимания <span>${d.alerts_total ? `${d.alerts_total} сигналов · ${_rnpFmt(d.dmg_total, 'rub')} ₽ под угрозой за неделю` : ''}</span></div>${alerts}${more}</div>
       <div class="pl-side">
         <div class="pl-card"><div class="pl-h">Заказы за 4 недели <span>₽ в день</span></div><div style="height:180px"><canvas id="pulseChart"></canvas></div></div>
         <div class="pl-card"><div class="pl-h">Выросли за неделю</div>${mv(d.movers.up, true)}</div>
@@ -124,7 +124,7 @@ function _pulseSplit(d) {
   const pct = (a, b) => b ? `<span class="pl-dl ${a >= b ? 'g' : 'b'}">${a >= b ? '▲' : '▼'} ${Math.abs((a / b - 1) * 100).toFixed(0)}%</span>` : '';
   return `<div class="pl-card pl-split"><div class="pl-h">${pr ? 'По принципалам' : 'По брендам'} <span>неделя к прошлой · клик — открыть только его</span></div>
     <div class="rnp-scroll"><table class="rnp-t pl-tb"><thead><tr><th class="rnp-l">${pr ? 'Принципал' : 'Бренд'}</th><th>Заказы</th><th>к прошлой</th>
-      <th>Прибыль ≈</th><th>Маржа ≈</th><th>ДРР</th><th>Горит</th></tr></thead><tbody>
+      <th>Прибыль ≈</th><th>Маржа ≈</th><th>ДРР</th><th>Внимание</th></tr></thead><tbody>
     ${rows.map(r => `<tr onclick="pulsePick('${esc(r.name).replace(/'/g, "\\'")}')" style="cursor:pointer">
       <td class="rnp-l"><b style="color:var(--ink)">${esc(r.name)}</b>${r.count ? `<small>${r.count} арт.</small>` : ''}</td>
       <td>${_rnpFmt(r.cur, 'rub')} ₽</td><td>${pct(r.cur, r.prev)}</td>
@@ -170,7 +170,7 @@ async function loadReports() {
     <div class="rp-card">
       <div class="rp-ic"><i class="bi bi-file-earmark-spreadsheet"></i></div>
       <div class="rp-body"><b>Отчёт за неделю ${f(d0)}–${f(d)}</b>${brand ? ` · бренд ${esc(brand)}` : ''}
-        <div>Итоги недели против прошлой и вывод одной фразой. Что горит: сигнал, что видим, что делаем, сколько ₽ под угрозой.
+        <div>Итоги недели против прошлой и вывод одной фразой. Требует внимания: сигнал, что видим, что делаем, сколько ₽ под угрозой.
           По артикулам: заказы, прибыль ≈, маржа, ДРР, конверсия, остаток. Excel, можно сразу пересылать.</div></div>
       <button class="rp-btn" onclick="reportDownload(this, '')"><i class="bi bi-download"></i> Скачать отчёт</button>
     </div>
