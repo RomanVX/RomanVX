@@ -4229,7 +4229,7 @@ async def report_week(request: Request, mp: str = Query(default="all"), tax: flo
     if p.get("split"):
         wsp = wb.create_sheet("По принципалам" if p["split_by"] == "principal" else "По брендам")
         head(wsp, 1, ["Принципал" if p["split_by"] == "principal" else "Бренд", "Артикулов", "Заказы, ₽",
-                      "Прошлая неделя, ₽", "Изменение", "Прибыль ≈, ₽", "Маржа ≈", "ДРР", "Сигналов", "₽ под угрозой"])
+                      "Прошлая неделя, ₽", "Изменение", "Прибыль ≈, ₽", "Маржа ≈", "ДРР", "Сигналов", "₽ можно сохранить"])
         for i, g in enumerate(p["split"], 2):
             vals = [g["name"], g["count"], g["cur"], g["prev"], round(g["cur"] / g["prev"] - 1, 4) if g["prev"] else None,
                     g["profit"], g["margin"], g["drr"], g["alerts"], g["dmg"]]
@@ -4241,7 +4241,7 @@ async def report_week(request: Request, mp: str = Query(default="all"), tax: flo
 
     ws2 = wb.create_sheet("Требует внимания")
     pcols = ["Принципал"] if has_pr else []
-    head(ws2, 1, ["Артикул", "Бренд"] + pcols + ["Сигнал", "Что видим", "Что делаем", "₽ под угрозой за неделю"])
+    head(ws2, 1, ["Артикул", "Бренд"] + pcols + ["Сигнал", "Что видим", "Что делаем", "₽ можно сохранить за неделю"])
     for i, a in enumerate(p["alerts"], 2):
         vals = [a["sku"], a.get("brand")] + ([a.get("principal")] if has_pr else []) + [a["title"], a["text"], a["act"], a["dmg"]]
         for j, v in enumerate(vals, 1):
