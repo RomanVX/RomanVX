@@ -29,6 +29,7 @@ import report  # noqa: E402
 import store  # noqa: E402
 import clients_mp  # noqa: E402
 import sync  # noqa: E402
+import tg_relay  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 _log = logging.getLogger("mpfit_dash")
@@ -97,6 +98,8 @@ async def basic_auth(request: Request, call_next):
     сервис закрыт целиком (кроме /health для проверок Render).
     «Упаковка КИЗ»: страница открыта, её API — по PIN (или паролю дашборда)."""
     path = request.url.path
+    if path.startswith("/tg/"):                   # релей бота «Ночной сказки»: своя проверка по токену бота
+        return await tg_relay.handle(request)
     if path in _PUBLIC or path.startswith(_PUBLIC_PREFIX):
         # PIN для «Упаковки КИЗ» отключён по просьбе владельца (11.11.2026): страница и её API
         # открыты всем, у кого есть адрес. Вернуть проверку — раскомментировать блок ниже.
