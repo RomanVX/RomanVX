@@ -962,7 +962,8 @@ async def get_wb_unit_days(date_from: str = Query(...), date_to: str = Query(...
                 base = abs(_f(row.get("retailPreSpp"))) or abs(_f(row.get("retailAmount")))
                 qty = int(row.get("quantity") or 0)
                 sku_u = (row.get("vendorCode") or "").strip().upper()
-                uc = costs_upper.get(sku_u, 0.0)
+                uc = (cost_store.month_cost(sale_date[:7], row.get("nmId"))
+                      or costs_upper.get(sku_u, 0.0))
                 if uc <= 0 and row.get("nmId"):
                     uc = costs.get(_cat.resolve_wb(row.get("nmId")), 0.0)
                 s["revenue"] += sign * base
@@ -1050,7 +1051,7 @@ async def get_wb_unit_days(date_from: str = Query(...), date_to: str = Query(...
             "unitCost": costs_upper.get(sku.upper(), 0.0),
             "months": {RK: _fmt_range_month(m)},
         })
-    return {"months": [{"key": RK, "label": label}], "skus": skus_out,
+    return {"months": [{"key": RK, "label": label}], "skus": skus_out, **_cost_info(),
             "note": ("Реклама за дни распределена пропорционально из месячной "
                      "раскладки; хранение/удержания — по дате операции.")}
 
@@ -1306,9 +1307,13 @@ async def _get_wb_pnl_raw(
                     return r
             return (row.get("vendorCode") or "").strip().upper() or "—"
 
-        def _unit_cost(row) -> float:
-            """Закупочная цена: по артикулу (без учёта регистра и размера —
-            см. cost_store._Costs), иначе по nmId."""
+        def _unit_cost(row, mk: str = "") -> float:
+            """Закупочная цена: своя за месяц продажи (если есть — TrueStats),
+            затем по артикулу (без учёта регистра и размера — см.
+            cost_store._Costs), иначе по nmId."""
+            uc = cost_store.month_cost(mk, row.get("nmId"))
+            if uc > 0:
+                return uc
             sku = (row.get("vendorCode") or "").strip()
             uc = costs.get(sku, 0.0) if sku else 0.0
             if uc <= 0 and row.get("nmId"):
@@ -1342,7 +1347,7 @@ async def _get_wb_pnl_raw(
 
         # себестоимость — по текущему справочнику из замороженных количеств
         for (mk_sale, sku_key, vc, nm), q in acc["cogs_q"].items():
-            uc = _unit_cost({"vendorCode": vc, "nmId": nm or None})
+            uc = _unit_cost({"vendorCode": vc, "nmId": nm or None}, mk_sale)
             if uc > 0 and q:
                 cogs_by_month[mk_sale] = cogs_by_month.get(mk_sale, 0.0) + uc * q
                 s_ensure(sku_key, mk_sale)["cogs"] += uc * q
@@ -1372,7 +1377,7 @@ async def _get_wb_pnl_raw(
                     m["retailAmount"] += neg * pre
                     m["forPay"]       += neg * fp
                     raw = s.get("supplierArticle") or s.get("nmId") or ""
-                    uc = _unit_cost({"vendorCode": str(raw), "nmId": s.get("nmId")})
+                    uc = _unit_cost({"vendorCode": str(raw), "nmId": s.get("nmId")}, mk)
                     if uc > 0:
                         cogs_by_month[mk] = cogs_by_month.get(mk, 0.0) + neg * uc
                     sd = s_ensure(_canon_sku({"vendorCode": str(raw), "nmId": s.get("nmId")}), mk)
@@ -1929,7 +1934,16 @@ async def _get_wb_unit_raw(
         "advert_building": _adv_nm_building,
         "detail_upto": _wb_unit_data.get("detail_upto", ""),
         "fetched_at": _wb_unit_data.get("fetched_at", ""),
+        **_cost_info(),
     }
+
+
+def _cost_info() -> dict:
+    """Помесячная себестоимость из TrueStats — фронту для колонки и подписи."""
+    if not cost_store.has_month_costs():
+        return {}
+    import truestats
+    return {"cost_by_month": True, "cost_updated": truestats.costs_state.get("updated") or ""}
 
 
 def _wb_unit_totals_cogs(mk: str) -> float:

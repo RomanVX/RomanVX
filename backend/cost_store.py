@@ -162,6 +162,27 @@ def get_costs() -> dict[str, float]:
     return _Costs(_costs)
 
 
+# Себестоимость по месяцам (закупка менялась): {"2026-07": {nmId: ₽/шт}}.
+# Заполняет truestats.sync_costs; у кабинетов без TrueStats пусто, и расчёты
+# идут по единому справочнику, как раньше.
+_month_costs: dict[str, dict[str, float]] = {}
+
+
+def set_month_costs(data: dict) -> None:
+    global _month_costs
+    _month_costs = {mk: {str(nm): float(c) for nm, c in (per or {}).items()}
+                    for mk, per in (data or {}).items()}
+
+
+def month_cost(mk: str, nm) -> float:
+    """₽/шт товара nmId в месяце mk; 0 — помесячной себестоимости нет."""
+    return (_month_costs.get(mk) or {}).get(str(nm), 0.0) if nm else 0.0
+
+
+def has_month_costs() -> bool:
+    return bool(_month_costs)
+
+
 def get_names() -> dict[str, str]:
     if not _names:
         from config import USE_MOCK

@@ -353,11 +353,13 @@ async function loadGroupTree() {
   } catch (e) { TREE = null; }
 }
 
-function treeOn() { return !!TREE; }
+// TREE.only — дерево только для одного отчёта («unit»: Краше, категории в юнитке)
+function treeOn(where) { return !!TREE && (!TREE.only || TREE.only === where); }
 
 function _treePath(sku, brand) {
   const p = TREE.paths[String(sku || '').toUpperCase()];
   if (p) return p;
+  if (TREE.other) return [TREE.other, '', '', ''];
   const b = String(brand || '').trim();
   return [(TREE.brands || {})[b.toLowerCase()] || 'Без принципала', b || 'Без бренда', '', ''];
 }
@@ -3437,7 +3439,7 @@ function renderUnitPerUnit() {
       </tr>`;
       return html;
   };
-  if (treeOn()) {
+  if (treeOn('unit')) {
     html += treeRows(rows.slice().sort((a, b) => b.price0 - a.price0),
       { sku: b => b.sku, brand: b => b.brand, group: puGroup, item: puItem });
   } else {
@@ -3544,7 +3546,8 @@ function renderUnitMonth() {
     if (key === 'name') return `<td style="padding:5px 10px;max-width:340px;overflow:hidden;text-overflow:ellipsis">
         <code style="color:var(--val-soft)">${r?.sku || ''}</code> <span class="text-secondary small">${r?.name || ''}</span></td>`;
     if (key === 'unitCost') {
-      const v = r?.unitCost;
+      // закупка менялась по месяцам — показываем среднюю за выбранный период
+      const v = _unitData.cost_by_month && d && d.qty > 0 && d.cogs > 0 ? Math.round(d.cogs / d.qty) : r?.unitCost;
       return `<td class="text-end" style="padding:5px 10px;background:rgba(201,168,76,.05)">${v ? fmtRub(v) : '—'}</td>`;
     }
     if (key === 'stock') {
@@ -3652,6 +3655,23 @@ function renderUnitMonth() {
       <td colspan="3" style="padding:6px 10px;color:var(--val)">${esc(gname)} <span class="text-secondary small">(${list.length} арт.)</span></td>
       ${COLS.slice(3).map(([k]) => cell(k, G, null)).join('')}</tr>`;
   };
+  // чего нет ни в одной категории: ИТОГО минус сумма товаров (хранение и штрафы
+  // WB выставляет на кабинет; реклама в ИТОГО — по дате удержания, у товаров —
+  // по дате показов, поэтому остаток бывает и с плюсом)
+  const umRest = () => {
+    const shown = Object.values(groupMap).flat();
+    const rest = k => (T[k] || 0) - shown.reduce((a, x) => a + (x.c[k] || 0), 0);
+    if (Math.abs(rest('profit')) < 100) return '';
+    const tip = 'Хранение и штрафы WB выставляет на кабинет целиком. Реклама в ИТОГО — по дате удержания денег, а у товаров — по дате показов; разница между ними стоит здесь (может быть и с плюсом).';
+    const tds = COLS.slice(3).map(([k]) => {
+      const isCost = ['cogs', 'delivery', 'storage', 'commission', 'acquiring', 'advert', 'other', 'tax'].includes(k);
+      const v = isCost ? -rest(k) : k === 'profit' ? rest(k) : 0;
+      if (Math.abs(v) < 10) return '<td class="text-end" style="padding:5px 10px"><span class="text-muted small">—</span></td>';
+      return `<td class="text-end" style="padding:5px 10px"><span style="color:${v < 0 ? 'var(--neg)' : 'var(--pos)'}">${v < 0 ? '−' : '+'}</span>${fmtRub(Math.abs(Math.round(v)))}</td>`;
+    }).join('');
+    return `<tr class="um-rest" style="background:var(--surface-3);font-weight:600" title="${esc(tip)}">
+      <td colspan="3" style="padding:6px 10px;color:var(--val)">Расходы без привязки к товару <span class="text-secondary small">(хранение, штрафы, сдвиг рекламы)</span></td>${tds}</tr>`;
+  };
   const umItem = ({ r, c }) => {
       let html = '';
       html += `<tr style="background:var(--t-row)">${COLS.map(([k]) => cell(k, c, r)).join('')}</tr>`;
@@ -3665,9 +3685,10 @@ function renderUnitMonth() {
       }
       return html;
   };
-  if (treeOn()) {
+  if (treeOn('unit')) {
     html += treeRows(Object.values(groupMap).flat().sort((a, b) => (b.c.revenue || 0) - (a.c.revenue || 0)),
       { sku: x => x.r.sku, brand: x => x.r.brand, group: umGroup, item: umItem });
+    if (TREE.only === 'unit' && T && !_unitQ) html += umRest();
   } else {
     orderedGroups.forEach(([gname, list]) => {
       html += umGroup(gname, list);
@@ -3704,6 +3725,7 @@ function renderUnitMonth() {
     (ex && (ex.warnings || []).length ? ` <span class="text-warning">${esc(ex.warnings.join('; '))}</span>` : '') + `</div>`;
   const taxNote = _unitTax > 0 ? `налог — ${_unitTax}% с прибыли (доходы−расходы)` : 'налог не задан (введите % сверху)';
   html += `<div class="text-secondary small mt-2">${advNote}; ${(isOz || isYm) ? '' : 'удержания — по доле выручки; '}${taxNote}; ROI = прибыль / себестоимость.` +
+          (_unitData.cost_by_month ? ` Себестоимость с фулфилментом — из TrueStats, своя за каждый месяц${_unitData.cost_updated ? ` (обновлено ${esc(_unitData.cost_updated)})` : ''}.` : '') +
           (_unitData.detail_upto ? ` Отчёт реализации — по ${_unitData.detail_upto}.` : '') + `</div>`;
   wrap.innerHTML = html;
 }

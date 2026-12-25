@@ -124,3 +124,18 @@ def build() -> dict:
     order.append("Без принципала")
     # принципал по бренду — фронту на случай артикула не из каталога
     return {"paths": paths, "order": order, "brands": pmap}
+
+
+# одна и та же модель у WB лежит в разных предметах (Wool01: кофе — «Свитеры»,
+# бежевый — «Джемперы»), поэтому показываем их одной категорией
+_CATEGORY_MERGE = {"свитеры": "Свитеры и джемперы", "джемперы": "Свитеры и джемперы"}
+
+
+def by_category() -> dict:
+    """Кабинет с одним брендом: категория → артикулы, только для юнитки."""
+    import catalog as _cat
+    paths = {}
+    for art, v in _cat.CATALOG.items():
+        subj = (v.get("subject") or "").strip() or "Прочее"
+        paths[art.upper()] = [_CATEGORY_MERGE.get(subj.lower(), subj), "", "", ""]
+    return {"paths": paths or None, "order": [], "brands": {}, "only": "unit", "other": "Прочее"}

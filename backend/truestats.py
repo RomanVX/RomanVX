@@ -277,3 +277,93 @@ def cached(days: int):
         return snapshot.load(f"ts_losses:{days}")
     except Exception:
         return None
+
+
+# ── Себестоимость для юнит-экономики и P&L ───────────────────────────────────
+_COST_KEY = "ts_month_costs"
+_COST_MONTHS = 13
+costs_state: dict = {"updated": None, "items": 0, "error": ""}
+
+
+def load_costs() -> None:
+    """При старте: помесячная себестоимость из прошлой загрузки (БД)."""
+    if not enabled():
+        return
+    import cost_store
+    import snapshot
+    d = snapshot.load(_COST_KEY, None) or {}
+    if d.get("months"):
+        cost_store.set_month_costs(d["months"])
+        costs_state.update(updated=d.get("updated"), items=cost_store.count())
+
+
+def _month_starts(n: int) -> list:
+    d = (datetime.now(MSK) - timedelta(days=1)).date().replace(day=1)
+    out = []
+    for _ in range(n):
+        out.append(d)
+        d = (d - timedelta(days=1)).replace(day=1)
+    return out
+
+
+async def sync_costs() -> dict:
+    """Себестоимость с фулфилментом (₽/шт) из TrueStats: по каждому месяцу —
+    средняя по проданным размерам, как в самом TrueStats; справочник
+    cost_store — последняя известная цена товара."""
+    import catalog as _cat
+    import cost_store
+    import snapshot
+    yesterday = (datetime.now(MSK) - timedelta(days=1)).date()
+    old = (await asyncio.to_thread(snapshot.load, _COST_KEY, None) or {}).get("months") or {}
+    months, latest, arts = {}, {}, {}
+    for i, d1 in enumerate(_month_starts(_COST_MONTHS)):       # от нового к старому
+        mk = f"{d1:%Y-%m}"
+        # закрытые месяцы старше двух уже не меняются — берём сохранённые
+        if i > 2 and old.get(mk):
+            months[mk] = old[mk]
+        else:
+            nxt = (d1 + timedelta(days=32)).replace(day=1)
+            items, _ = await _products(d1.isoformat(), min(nxt - timedelta(days=1), yesterday).isoformat())
+            per = {}
+            for it in items:
+                nm, cost = str(it.get("article") or ""), _num(it.get("cost"))
+                if nm.isdigit() and nm != "0" and cost > 0:
+                    per[nm] = round(cost, 2)
+                    arts.setdefault(nm, (it.get("vendorCode") or "").strip())
+            months[mk] = per
+        for nm, c in months[mk].items():
+            latest.setdefault(nm, c)
+    if not latest:
+        raise RuntimeError("TrueStats не вернул себестоимость ни по одному товару")
+    costs, nmids = {}, {}
+    for nm, c in latest.items():
+        art = _cat.resolve_wb(nm)
+        art = art if art and not str(art).isdigit() else arts.get(nm)
+        if art:
+            costs[art], nmids[art] = c, int(nm)
+    changed = months != old or any(cost_store.get_costs().get(a) != c for a, c in costs.items())
+    if changed and costs:
+        await asyncio.to_thread(cost_store.set_costs, costs, {}, nmids)
+        cost_store.set_month_costs(months)
+        await asyncio.to_thread(snapshot.save, _COST_KEY,
+                                {"months": months, "updated": datetime.now(MSK).strftime("%d.%m %H:%M")})
+        from routers import finance
+        finance._pnl_cache = {}          # P&L и юнитка пересоберутся с новой себестоимостью
+    costs_state.update(updated=datetime.now(MSK).strftime("%d.%m %H:%M"), items=len(costs), error="")
+    _log.info("себестоимость из TrueStats: %d товаров, %d мес., изменилась: %s", len(costs), len(months), changed)
+    return costs_state
+
+
+async def costs_loop() -> None:
+    if not enabled():
+        return
+    await asyncio.sleep(45)              # каталог из карточек WB собирается первым
+    while True:
+        try:
+            await sync_costs()
+            pause = 12 * 3600
+        except Exception as e:
+            costs_state["error"] = str(e)[:200]
+            _log.warning("себестоимость из TrueStats: %s", costs_state["error"])
+            pause = 1800
+        await asyncio.sleep(pause)

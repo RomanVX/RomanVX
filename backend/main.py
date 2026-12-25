@@ -379,6 +379,11 @@ async def lifespan(app: FastAPI):
     from config import READ_ONLY
     import catalog_auto
     catalog_auto.load_snapshot()
+    import truestats
+    try:
+        truestats.load_costs()
+    except Exception as e:
+        logging.getLogger("main").warning("себестоимость TrueStats из БД: %s", str(e)[:150])
     # BG_TASKS=0 — аварийный режим для крупного кабинета на 512 МБ: никаких
     # фоновых прогревов (заказы 90 дн., отзывы, финотчёт). Данные грузятся
     # только при открытии раздела, сервер не падает по памяти в цикле.
@@ -387,6 +392,7 @@ async def lifespan(app: FastAPI):
         yield
         return
     asyncio.create_task(catalog_auto.loop())
+    asyncio.create_task(truestats.costs_loop())   # себестоимость по месяцам
     task = asyncio.create_task(_prefetch_weekly())
     task2 = asyncio.create_task(_warm_finance())
     task3 = asyncio.create_task(_keep_awake())
@@ -724,6 +730,10 @@ def get_group_tree():
     в кабинете с принципалами; в остальных пусто, фронт группирует как раньше."""
     from routers import agents
     if not agents.enabled():
+        from config import UNIT_BY_CATEGORY
+        if UNIT_BY_CATEGORY:
+            import catalog_tree
+            return catalog_tree.by_category()
         return {"paths": None}
     import catalog_tree
     return catalog_tree.build()
