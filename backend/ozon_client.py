@@ -714,10 +714,15 @@ async def get_order_timeslots(order_id: int) -> dict:
 
 
 # ══ Грузоместа (короба) и этикетки заявок FBO ════════════════════════════════
+# кластеры, которые Ozon убрал из справочника, но в старых заявках они остались
+# (4040 «Уфа» заменён на 4087 «Уфа и Оренбург»)
+_RETIRED_CLUSTERS = {4040: "Уфа"}
+
+
 async def get_cluster_names() -> dict[int, str]:
     """macrolocal_cluster_id → название («Ярославль», «Санкт-Петербург и СЗО»)."""
     data = await _post("/v2/cluster/list", {})
-    out: dict[int, str] = {}
+    out: dict[int, str] = dict(_RETIRED_CLUSTERS)
     for r in data.get("result") or []:
         cid = r.get("macrolocal_cluster_id")
         name = ((r.get("data") or {}).get("macrolocal_cluster") or {}).get("name")

@@ -471,6 +471,14 @@ def short_cluster(name: str) -> str:
     return s.split(",")[0].strip()
 
 
+def label_cluster(pdf: bytes) -> str:
+    """Название кластера с самой этикетки Ozon («кластер Уфа») или ''."""
+    import pymupdf
+    with pymupdf.open(stream=pdf, filetype="pdf") as d:
+        m = re.search(r"^\s*кластер[ \t]+(\S.*)$", d[0].get_text() if len(d) else "", re.M)
+    return m.group(1).strip() if m else ""
+
+
 def split_pages(pdf: bytes) -> list[bytes]:
     """PDF → по одному PDF на страницу (страница = короб)."""
     import pymupdf
@@ -498,17 +506,20 @@ async def labels(supply_ids: list[int]) -> list[tuple[str, list | str]]:
     async def one(k, sid):
         m = meta.get(str(sid)) or {}
         region, date = short_cluster(m.get("cluster", "")), m.get("date", "")
-        cap = f"{region} {date}".strip()
         units = m.get("units")
         folder = " ".join(x for x in (date, region, f"{units} шт" if units else "") if x) or str(sid)
         async with sem:
             await asyncio.sleep(0.7 * (k % 3))
             try:
                 raw = await label_pdf(sid)
+                name = region
+                if not name or name.startswith("кластер "):
+                    name = short_cluster(await asyncio.to_thread(label_cluster, raw)) or name
                 known = nums.get(str(sid)) or {}
+                cap = f"{name} {date}".strip()
                 pdf = await asyncio.to_thread(stamp, raw, known, cap)
                 pages = await asyncio.to_thread(split_pages, pdf)
-                return (folder, [(f"Короб {i}_{region} {date}".strip() + ".pdf", pg)
+                return (folder, [(f"Короб {i}_{name} {date}".strip() + ".pdf", pg)
                                  for i, pg in enumerate(pages, 1)])
             except Exception as e:
                 return (folder, f"Поставка {sid}: {str(e)[:500]}")
